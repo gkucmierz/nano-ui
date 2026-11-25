@@ -23,6 +23,225 @@ const clampNum = (value, min, max) => {
   return Math.max(min, Math.min(max, n));
 };
 
+const isCallableFn = (fn) => Boolean(fn && fn.call && fn.apply);
+
+/**
+ * Canonical 60-FPS event-loop lag threshold (1000 / 60 + 1ms jitter margin),
+ * aligned with the browser interface LagDetector protocol.
+ */
+export const DEFAULT_LAG_DETECTOR_THRESHOLD_MS = 17.67;
+
+/**
+ * Evaluates a finite window of frame / event-loop deltas (ms) to decide whether
+ * the host device sustains clean 60 FPS without main-thread stalls.
+ *
+ * @param {number[]} frameDeltasMs
+ * @param {Object} [options]
+ * @returns {{
+ *   clean60fps: boolean,
+ *   reason: string,
+ *   sampleCount: number,
+ *   fpsEstimate: number,
+ *   medianFrameMs: number,
+ *   p95FrameMs: number,
+ *   maxFrameMs: number,
+ *   lagSpikes: number,
+ *   severeStalls: number,
+ *   lagRatio: number,
+ * }}
+ */
+export const evaluateSmoothnessSamples = (
+  frameDeltasMs = [],
+  {
+    lagThresholdMs = DEFAULT_LAG_DETECTOR_THRESHOLD_MS,
+    maxP95FrameMs = 18.8,
+    maxStallMs = 35,
+    maxLagRatio = 0.12,
+    maxValidDeltaMs = 125,
+    minSamples = 20,
+  } = {}
+) => {
+  const valid = [];
+  for (let i = 0; i < (frameDeltasMs?.length || 0); i++) {
+    const dt = Number(frameDeltasMs[i]);
+    if (Number.isFinite(dt) && dt > 0 && dt <= maxValidDeltaMs) {
+      valid.push(dt);
+    }
+  }
+  const sampleCount = valid.length;
+  if (sampleCount < minSamples) {
+    return {
+      clean60fps: false,
+      reason: 'insufficient-samples',
+      sampleCount,
+      fpsEstimate: 0,
+      medianFrameMs: 0,
+      p95FrameMs: 0,
+      maxFrameMs: 0,
+      lagSpikes: 0,
+      severeStalls: 0,
+      lagRatio: 1,
+    };
+  }
+
+  const sorted = [...valid].sort((a, b) => a - b);
+  const medianFrameMs = Number(sorted[Math.floor(sorted.length * 0.5)].toFixed(2));
+  const p95Index = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95));
+  const p95FrameMs = Number(sorted[p95Index].toFixed(2));
+  const maxFrameMs = Number(sorted[sorted.length - 1].toFixed(2));
+
+  let lagSpikes = 0;
+  let severeStalls = 0;
+  let sum = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    const dt = sorted[i];
+    sum += dt;
+    if (dt > lagThresholdMs) lagSpikes += 1;
+    if (dt > maxStallMs) severeStalls += 1;
+  }
+
+  const avgMs = sum / sampleCount;
+  const fpsEstimate = Math.round(1000 / Math.max(1, avgMs));
+  const lagRatio = Number((lagSpikes / sampleCount).toFixed(4));
+
+  let reason = 'ok';
+  let clean60fps = true;
+  if (severeStalls > 0) {
+    clean60fps = false;
+    reason = 'event-loop-stall';
+  } else if (p95FrameMs > maxP95FrameMs) {
+    clean60fps = false;
+    reason = 'frame-budget-exceeded';
+  } else if (lagRatio > maxLagRatio) {
+    clean60fps = false;
+    reason = 'lag-ratio-exceeded';
+  }
+
+  return {
+    clean60fps,
+    reason,
+    sampleCount,
+    fpsEstimate,
+    medianFrameMs,
+    p95FrameMs,
+    maxFrameMs,
+    lagSpikes,
+    severeStalls,
+    lagRatio,
+  };
+};
+
+/**
+ * Runs a passive hardware screen + finite ~1s requestAnimationFrame / event-loop
+ * lag probe (caching its verdict in sessionStorage) so optional ambient effects
+ * activate ONLY on devices sustaining clean 60 FPS.
+ */
+export const probeDeviceSmoothness = ({
+  sampleFrames = 60,
+  lagThresholdMs = DEFAULT_LAG_DETECTOR_THRESHOLD_MS,
+  maxP95FrameMs = 18.8,
+  maxStallMs = 35,
+  maxLagRatio = 0.12,
+  minHardwareSeed = 0.65,
+  storageKey = 'nano_device_smoothness_v1',
+  env = null,
+} = {}) => {
+  const nav = env?.navigator ?? (globalThis.navigator || null);
+  const win = env?.window ?? (globalThis.window || null);
+  const doc = env?.document ?? (globalThis.document || null);
+  const storage = env?.sessionStorage ?? (win?.sessionStorage || null);
+  const matchMediaFn =
+    env?.matchMedia ?? (win && isCallableFn(win.matchMedia) ? win.matchMedia.bind(win) : null);
+
+  // 1. Instant 0ms opt-out gates (accessibility, battery/data saver, weak hardware)
+  if (matchMediaFn) {
+    try {
+      if (matchMediaFn('(prefers-reduced-motion: reduce)')?.matches) {
+        return Promise.resolve({ clean60fps: false, reason: 'reduced-motion', cached: false, fpsEstimate: 0 });
+      }
+    } catch {}
+  }
+
+  if (nav?.connection?.saveData) {
+    return Promise.resolve({ clean60fps: false, reason: 'save-data', cached: false, fpsEstimate: 0 });
+  }
+
+  const hwSeed = resolveHardwareQualitySeed({ minScale: 0.25, maxScale: 1.0, env });
+  if (hwSeed < minHardwareSeed) {
+    return Promise.resolve({ clean60fps: false, reason: 'low-hardware', cached: false, hardwareSeed: hwSeed, fpsEstimate: 0 });
+  }
+
+  // 2. Reuse session verdict to avoid repeated probing across route navigations
+  if (storage && storageKey) {
+    try {
+      const raw = storage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && (parsed.clean60fps === true || parsed.clean60fps === false)) {
+          return Promise.resolve({ ...parsed, cached: true });
+        }
+      }
+    } catch {}
+  }
+
+  const raf = env?.requestAnimationFrame ?? (win && isCallableFn(win.requestAnimationFrame) ? win.requestAnimationFrame.bind(win) : null);
+  if (!raf) {
+    return Promise.resolve({ clean60fps: false, reason: 'no-raf', cached: false, fpsEstimate: 0 });
+  }
+
+  // 3. Finite rAF + event-loop lag probe (~60 frames / ~1.0s at 60Hz)
+  const targetSamples = Math.max(24, Math.min(180, Math.trunc(Number(sampleFrames) || 60)));
+  return new Promise((resolve) => {
+    const deltas = [];
+    let prevMs = 0;
+    let totalTicks = 0;
+    const maxTicks = targetSamples * 3;
+
+    const finish = () => {
+      const verdict = {
+        ...evaluateSmoothnessSamples(deltas, {
+          lagThresholdMs,
+          maxP95FrameMs,
+          maxStallMs,
+          maxLagRatio,
+          minSamples: Math.min(20, Math.floor(targetSamples * 0.5)),
+        }),
+        hardwareSeed: hwSeed,
+        cached: false,
+      };
+      if (storage && storageKey) {
+        try {
+          storage.setItem(storageKey, JSON.stringify(verdict));
+        } catch {}
+      }
+      resolve(verdict);
+    };
+
+    const step = (nowMs) => {
+      totalTicks += 1;
+      if (doc && doc.hidden) {
+        prevMs = 0;
+      } else if (prevMs > 0) {
+        const dt = nowMs - prevMs;
+        if (dt > 0 && dt <= 125) {
+          deltas.push(dt);
+        }
+      }
+      if (!doc || !doc.hidden) {
+        prevMs = nowMs;
+      }
+
+      if (deltas.length >= targetSamples || totalTicks >= maxTicks) {
+        finish();
+        return;
+      }
+      raf(step);
+    };
+
+    raf(step);
+  });
+};
+
 /**
  * Computes a passive, zero-fingerprinting initial quality scale in [minScale, maxScale].
  *
