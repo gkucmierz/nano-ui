@@ -437,18 +437,99 @@ export const formatRgb = (color) => {
 };
 
 /**
+ * Curated OKLCH display precision presets (`{ l, c, h }` decimal places).
+ * Guarantees fixed-width tabular string formatting (`CLS = 0`) when paired with `fixedDecimals: true`.
+ */
+export const OKLCH_PRECISION_PRESETS = Object.freeze({
+  compact: Object.freeze({ l: 2, c: 2, h: 0 }),
+  standard: Object.freeze({ l: 2, c: 3, h: 0 }),
+  precise: Object.freeze({ l: 3, c: 3, h: 1 }),
+  high: Object.freeze({ l: 4, c: 4, h: 2 }),
+});
+
+/**
+ * Resolves an OKLCH precision specification (`'compact' | 'standard' | 'precise' | 'high'`,
+ * integer `0..4`, or `{ l, c, h }` object) into bounded `{ l, c, h }` decimal counts.
+ *
+ * @param {string|number|Object} [precision='standard']
+ * @returns {{ l: number, c: number, h: number }}
+ */
+export const resolveOklchPrecision = (precision = 'standard') => {
+  if (isString(precision)) {
+    const key = precision.trim().toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(OKLCH_PRECISION_PRESETS, key)) {
+      return { ...OKLCH_PRECISION_PRESETS[key] };
+    }
+  }
+  if (toStringTag(precision) === '[object Number]' && Number.isFinite(precision)) {
+    const d = clamp(Math.round(precision), 0, 4);
+    return { l: d, c: d, h: d >= 3 ? d - 2 : 0 };
+  }
+  if (isObject(precision)) {
+    const l = Number.isFinite(Number(precision.l)) ? clamp(Math.round(Number(precision.l)), 0, 4) : 2;
+    const c = Number.isFinite(Number(precision.c)) ? clamp(Math.round(Number(precision.c)), 0, 4) : 3;
+    const h = Number.isFinite(Number(precision.h)) ? clamp(Math.round(Number(precision.h)), 0, 2) : 0;
+    return { l, c, h };
+  }
+  return { ...OKLCH_PRECISION_PRESETS.standard };
+};
+
+/**
+ * Computes the exact worst-case character count (`ch`) for a formatted color string so monospace
+ * trigger pills and readouts can reserve a stable `min-width` (`CLS = 0`) across all colors.
+ *
+ * @param {'oklch'|'hex'|'rgb'} [format='oklch']
+ * @param {string|number|Object} [precision='standard']
+ * @returns {number}
+ */
+export const getColorDisplayMaxChars = (format = 'oklch', precision = 'standard') => {
+  if (format === 'hex') return 7; // #rrggbb
+  if (format === 'rgb') return 18; // rgb(255, 255, 255)
+  const { l, c, h } = resolveOklchPrecision(precision);
+  const lChars = 1 + (l > 0 ? 1 + l : 0); // e.g. 0.74 -> 4
+  const cChars = 1 + (c > 0 ? 1 + c : 0); // e.g. 0.126 -> 5
+  const hChars = 3 + (h > 0 ? 1 + h : 0); // e.g. 359 -> 3, 359.9 -> 5
+  return 6 + lChars + 1 + cChars + 1 + hChars + 1; // "oklch(" + L + " " + C + " " + H + ")"
+};
+
+/**
  * Formats parsed color or raw color into a CSS oklch(L C H) string.
+ * When `options` is omitted, preserves legacy trimmed formatting (`l: 3, c: 3, h: 1`, no trailing zeros).
+ * When `options` is provided (`preset` string, integer, or `{ precision, fixedDecimals, l, c, h }`),
+ * supports deterministic `toFixed(...)` precision for zero-jump UI readouts.
  *
  * @param {string|Object} color - Input color
+ * @param {string|number|Object} [options] - Optional precision preset or `{ precision, fixedDecimals, l, c, h }`
  * @returns {string}
  */
-export const formatOklch = (color) => {
+export const formatOklch = (color, options = undefined) => {
   const parsed = parseColor(color);
-  if (!parsed) return 'oklch(0 0 0)';
-  const l = Number(parsed.l.toFixed(3));
-  const c = Number(parsed.c.toFixed(3));
-  const h = Number(parsed.h.toFixed(1));
-  return `oklch(${l} ${c} ${h})`;
+  const hasOptions = options !== undefined && options !== null;
+
+  if (!hasOptions) {
+    if (!parsed) return 'oklch(0 0 0)';
+    const l = Number(parsed.l.toFixed(3));
+    const c = Number(parsed.c.toFixed(3));
+    const h = Number(parsed.h.toFixed(1));
+    return `oklch(${l} ${c} ${h})`;
+  }
+
+  const fixedDecimals = isObject(options) && options.fixedDecimals !== undefined
+    ? Boolean(options.fixedDecimals)
+    : true;
+  const spec = isObject(options) && options.precision !== undefined ? options.precision : options;
+  const { l: lDec, c: cDec, h: hDec } = resolveOklchPrecision(spec);
+
+  const rawL = parsed ? clamp(parsed.l, 0, 1) : 0;
+  const rawC = parsed ? Math.max(0, parsed.c) : 0;
+  const rawH = parsed ? normalizeAngle(parsed.h) : 0;
+  const roundedHNum = Number(rawH.toFixed(hDec));
+  const safeH = roundedHNum >= 360 ? 0 : roundedHNum;
+
+  if (fixedDecimals) {
+    return `oklch(${rawL.toFixed(lDec)} ${rawC.toFixed(cDec)} ${safeH.toFixed(hDec)})`;
+  }
+  return `oklch(${Number(rawL.toFixed(lDec))} ${Number(rawC.toFixed(cDec))} ${Number(safeH.toFixed(hDec))})`;
 };
 
 /**
