@@ -491,7 +491,10 @@ const moveItemByDelta = (fromIndex, delta) => {
   emit('reorder', { fromIndex, toIndex, item, items: nextItems });
 };
 
+const isMounted = ref(false);
+
 onMounted(() => {
+  isMounted.value = true;
   applySavedOrder();
 });
 
@@ -580,7 +583,7 @@ defineExpose({
     <slot v-if="modelValue.length === 0" name="empty" />
   </div>
 
-  <Teleport to="body">
+  <Teleport v-if="isMounted" to="body">
     <div
       v-if="isDragging && draggedItem !== null"
       class="nano-sortable-ghost"
