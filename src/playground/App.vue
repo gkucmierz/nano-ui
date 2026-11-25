@@ -768,11 +768,7 @@ onUnmounted(() => {
             </span>
           </router-link>
           <router-link v-show="isRouteVisible('/docs/globe')" to="/docs/globe" class="nav-link" :class="{ 'kbd-selected': isKeyboardSelected('/docs/globe') }" active-class="active" v-tooltip="isNarrow ? t('nav.globe') : undefined">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"/>
-              <line x1="2" y1="12" x2="22" y2="12"/>
-              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
-            </svg>
+            <NanoIcon name="globe" class="nav-icon" :size="18" />
             <span class="nav-label-group">
               <span class="nav-label">{{ t('nav.globe') }}</span>
               <span v-if="searchQuery.trim()" class="nav-match-tag">{{ getComponentTag('/docs/globe') }}</span>
@@ -846,6 +842,16 @@ onUnmounted(() => {
               <span v-if="searchQuery.trim()" class="nav-match-tag">{{ getComponentTag('/docs/heatmap') }}</span>
             </span>
           </router-link>
+          <router-link v-show="isRouteVisible('/docs/lang-picker')" to="/docs/lang-picker" class="nav-link" :class="{ 'kbd-selected': isKeyboardSelected('/docs/lang-picker') }" active-class="active" v-tooltip="isNarrow ? t('nav.langPicker') : undefined">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/>
+              <line x1="4" y1="22" x2="4" y2="15"/>
+            </svg>
+            <span class="nav-label-group">
+              <span class="nav-label">{{ t('nav.langPicker') }}</span>
+              <span v-if="searchQuery.trim()" class="nav-match-tag">{{ getComponentTag('/docs/lang-picker') }}</span>
+            </span>
+          </router-link>
           <router-link v-show="isRouteVisible('/docs/morph')" to="/docs/morph" class="nav-link" :class="{ 'kbd-selected': isKeyboardSelected('/docs/morph') }" active-class="active" v-tooltip="isNarrow ? t('nav.morph') : undefined">
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="7" cy="7" r="4"/>
@@ -905,6 +911,16 @@ onUnmounted(() => {
             <span class="nav-label-group">
               <span class="nav-label">{{ t('nav.ripple') }}</span>
               <span v-if="searchQuery.trim()" class="nav-match-tag">{{ getComponentTag('/docs/ripple') }}</span>
+            </span>
+          </router-link>
+          <router-link v-show="isRouteVisible('/docs/orbit-border')" to="/docs/orbit-border" class="nav-link" :class="{ 'kbd-selected': isKeyboardSelected('/docs/orbit-border') }" active-class="active" v-tooltip="isNarrow ? t('nav.orbitBorder') : undefined">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="4" stroke-dasharray="16 6" />
+              <circle cx="19" cy="6" r="1.8" fill="currentColor" stroke="none" />
+            </svg>
+            <span class="nav-label-group">
+              <span class="nav-label">{{ t('nav.orbitBorder') }}</span>
+              <span v-if="searchQuery.trim()" class="nav-match-tag">{{ getComponentTag('/docs/orbit-border') }}</span>
             </span>
           </router-link>
           <router-link v-show="isRouteVisible('/docs/layout-directives')" to="/docs/layout-directives" class="nav-link" :class="{ 'kbd-selected': isKeyboardSelected('/docs/layout-directives') }" active-class="active" v-tooltip="isNarrow ? t('nav.layoutDirectives') : undefined">

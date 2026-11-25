@@ -1147,17 +1147,21 @@ textarea.nano-input,
 }
 
 @keyframes nano-dual-border-spin {
+  from {
+    --nano-border-angle: 0deg;
+  }
   to {
     --nano-border-angle: 360deg;
   }
 }
 
 .nano-tri-border-card {
-  --nano-tri-bg: var(--bg-panel, var(--nano-bg-card, var(--nano-bg-surface, #121826)));
+  --nano-tri-bg: var(--bg-panel, var(--nano-bg-surface, #121826));
   --nano-tri-idle-border: var(--border-color, var(--nano-border-card, rgba(56, 189, 248, 0.18)));
   --nano-tri-hover-color: var(--accent-cyan, var(--nano-state-active, #38bdf8));
   --nano-tri-active-color: var(--accent-amber, var(--nano-metric-amber, #fbbf24));
   --nano-tri-accent: var(--nano-tri-slice-color, var(--nano-tri-active-color));
+  position: relative;
   background: var(--nano-tri-bg);
   border: 1.5px solid var(--nano-tri-idle-border);
   box-sizing: border-box;
@@ -1174,57 +1178,82 @@ textarea.nano-input,
     0 6px 18px color-mix(in srgb, var(--nano-tri-hover-color) 14%, transparent);
 }
 
+/* State 2 & 3 Shared Mask-Composite ::before Ring
+   Masks out the interior content-box so the orbiting conic-gradient NEVER bleeds
+   into opaque or translucent/glassmorphic card backgrounds (CLS = 0). */
+.nano-tri-border-card.is-selected:not(.is-hover-active),
+.nano-tri-border-card.is-selected.is-hover-active,
+.nano-tri-border-card.is-hover-active {
+  border-color: transparent !important;
+}
+
+.nano-tri-border-card.is-selected:not(.is-hover-active)::before,
+.nano-tri-border-card.is-selected.is-hover-active::before,
+.nano-tri-border-card.is-hover-active::before {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  padding: 1.5px;
+  border-radius: inherit;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+}
+
 /* State 2: Active / Selected Only (Persistent Orbiting Slice/Accent Conic Border — CLS = 0) */
 .nano-tri-border-card.is-selected:not(.is-hover-active) {
-  border-color: transparent !important;
-  background-origin: border-box !important;
-  background-clip: padding-box, border-box !important;
-  background-image:
-    linear-gradient(var(--nano-tri-bg), var(--nano-tri-bg)),
-    conic-gradient(
-      from var(--nano-border-angle),
-      var(--nano-tri-accent) 0deg,
-      color-mix(in srgb, var(--nano-tri-accent) 32%, var(--nano-tri-bg)) 145deg,
-      var(--nano-tri-accent) 260deg,
-      color-mix(in srgb, var(--nano-tri-accent) 45%, #ffffff) 315deg,
-      var(--nano-tri-accent) 360deg
-    ) !important;
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--nano-tri-accent) 34%, transparent),
     0 6px 20px color-mix(in srgb, var(--nano-tri-accent) 18%, transparent);
+}
+
+.nano-tri-border-card.is-selected:not(.is-hover-active)::before {
+  background: conic-gradient(
+    from var(--nano-border-angle),
+    var(--nano-tri-accent) 0deg,
+    color-mix(in srgb, var(--nano-tri-accent) 32%, var(--nano-tri-bg)) 145deg,
+    var(--nano-tri-accent) 260deg,
+    color-mix(in srgb, var(--nano-tri-accent) 45%, #ffffff) 315deg,
+    var(--nano-tri-accent) 360deg
+  );
   animation: nano-dual-border-spin 4.4s linear infinite;
 }
 
 /* State 3: Hover + Active Simultaneously (2-Color Orbiting Conic-Gradient Border — CLS = 0) */
 .nano-tri-border-card.is-selected.is-hover-active,
 .nano-tri-border-card.is-hover-active {
-  border-color: transparent !important;
-  background-origin: border-box !important;
-  background-clip: padding-box, border-box !important;
-  background-image:
-    linear-gradient(var(--nano-tri-bg), var(--nano-tri-bg)),
-    conic-gradient(
-      from var(--nano-border-angle),
-      var(--nano-tri-hover-color) 0deg,
-      var(--nano-tri-accent) 120deg,
-      var(--nano-tri-hover-color) 240deg,
-      var(--nano-tri-accent) 320deg,
-      var(--nano-tri-hover-color) 360deg
-    ) !important;
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--nano-tri-accent) 28%, var(--nano-tri-hover-color) 28%),
     0 8px 24px color-mix(in srgb, var(--nano-tri-hover-color) 18%, transparent);
+}
+
+.nano-tri-border-card.is-selected.is-hover-active::before,
+.nano-tri-border-card.is-hover-active::before {
+  background: conic-gradient(
+    from var(--nano-border-angle),
+    var(--nano-tri-hover-color) 0deg,
+    var(--nano-tri-accent) 120deg,
+    var(--nano-tri-hover-color) 240deg,
+    var(--nano-tri-accent) 320deg,
+    var(--nano-tri-hover-color) 360deg
+  );
   animation: nano-dual-border-spin 2.8s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .nano-tri-border-card.is-selected:not(.is-hover-active) {
+    border-color: var(--nano-tri-accent) !important;
+  }
+  .nano-tri-border-card.is-selected:not(.is-hover-active)::before,
+  .nano-tri-border-card.is-hover-active::before {
     animation: none;
-    border-color: var(--nano-tri-accent);
+    display: none;
   }
   .nano-tri-border-card.is-hover-active {
-    animation: none;
-    border-color: var(--nano-tri-hover-color);
+    border-color: var(--nano-tri-hover-color) !important;
   }
 }
 
@@ -1290,7 +1319,7 @@ textarea.nano-input,
 [data-theme="light"] .nano-tri-border-card,
 .light .nano-tri-border-card,
 .theme-light .nano-tri-border-card {
-  --nano-tri-bg: var(--bg-panel, var(--nano-bg-card, #ffffff));
+  --nano-tri-bg: var(--bg-panel, var(--nano-bg-surface, #ffffff));
   --nano-tri-idle-border: var(--border-color, var(--nano-border-card, rgba(15, 23, 42, 0.12)));
   --nano-tri-hover-color: var(--accent-cyan, var(--nano-primary, #0284c7));
 }
@@ -1299,6 +1328,55 @@ textarea.nano-input,
   .nano-orbit-border.is-orbit-active {
     animation: none;
     border-color: var(--nano-orbit-color);
+  }
+}
+
+/* ==========================================================================
+   11c. Directive Orbiting Proportional Border (v-orbit-border)
+   Mask-composite ::before ring supporting 1- or 2-color proportional arcs,
+   partial perimeter fill (0..100%), zero background collision (preserves host
+   glassmorphism/gradients), zero layout shift (CLS = 0), and opt-in motion
+   via prefers-reduced-motion: no-preference + explicit pause state.
+   ========================================================================== */
+:root {
+  --nano-in-oklab: ;
+}
+
+@supports (conic-gradient(from 0deg in oklab, white, black)) {
+  :root {
+    --nano-in-oklab: in oklab;
+  }
+}
+
+.nano-v-orbit-border.is-nano-orbit-active {
+  box-shadow: var(--nano-ob-shadow, none);
+}
+
+.nano-v-orbit-border.is-nano-orbit-active::before {
+  content: '';
+  position: absolute;
+  inset: var(--nano-ob-inset, 0px);
+  padding: var(--nano-ob-width, 1.5px);
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--nano-border-angle, 0deg) var(--nano-in-oklab),
+    var(--nano-ob-stops, transparent 0deg, transparent 360deg)
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nano-v-orbit-border.is-nano-orbit-active::before {
+    animation: nano-dual-border-spin var(--nano-ob-duration, 3.2s) linear infinite var(--nano-ob-direction, normal);
+  }
+
+  .nano-v-orbit-border.is-nano-orbit-active.is-nano-orbit-paused::before {
+    animation-play-state: paused;
   }
 }
 
