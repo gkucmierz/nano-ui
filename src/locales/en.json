@@ -58,6 +58,7 @@
     "panorama360": "Nano Panorama 360° (2:1 Sphere)",
     "layoutDirectives": "Layout Directives, CSHR & Collapsible",
     "ripple": "v-ripple Directive",
+    "orbitBorder": "v-orbit-border Directive",
     "tooltip": "v-tooltip Directive"
   },
   "common": {
@@ -286,7 +287,9 @@
     "sec2Desc": "Pass the popover prop to render a stationary 32px / 36px swatch button (CLS = 0) that opens a Teleported OKLCH popover with ESC stack dismissal and viewport-clamped positioning.",
     "swatchSmLabel": "Compact icon swatch (size=\"sm\", HEX)",
     "swatchPillLabel": "Labeled value pill (show-value, OKLCH)",
-    "swatchDisabledLabel": "Disabled guard swatch (disabled)"
+    "swatchDisabledLabel": "Disabled guard swatch (disabled)",
+    "precisionLabel": "OKLCH precision (toFixed)",
+    "fixedDecimalsLabel": "Pad trailing zeros (CLS = 0)"
   },
   "rippleDoc": {
     "title": "v-ripple Directive — Euclidean Farthest-Corner Geometry & Wave Studio",
@@ -317,6 +320,35 @@
     "archListDesc": "Lower peak opacity (0.16) and gentler duration (640ms) deliver calm tactile row confirmation.",
     "archGuardTitle": "Poka-Yoke Guards (disabled & prefers-reduced-motion)",
     "archGuardDesc": "Automatically stays silent on disabled elements, aria-disabled=\"true\", secondary mouse buttons, and v-ripple=\"false\"."
+  },
+  "orbitBorderDoc": {
+    "title": "v-orbit-border Directive — Weighted Multi-Color Orbiting Perimeter",
+    "desc": "Mask-composite ::before orbiting border directive (CLS = 0) supporting arbitrary weighted color segments [{ color, weight }] auto-normalized to sum = 1, partial perimeter fill (0–100%), perceptual oklab tinting, inset alignment for bordered pills, and opt-in prefers-reduced-motion compliance.",
+    "labTitle": "1. Interactive Weighted Orbit Laboratory",
+    "labDesc": "Add 1 to 5 weighted color segments (e.g. 1.0 + 2.3 = 3.3 -> 30.3% / 69.7%), tune perimeter fill, stroke width, spin period, glow, and pause state with live angle telemetry.",
+    "stageHeadline": "Weighted Conic Perimeter (Zero Background Override)",
+    "stageSub": "Preserves glassmorphism, gradients, and host :focus-visible outline while animating strictly via @property --nano-border-angle",
+    "telemetryWeightSum": "Weight sum (Σw)",
+    "telemetryFillArc": "Active arc (fill)",
+    "telemetrySegments": "Normalized shares",
+    "activeToggle": "Orbit active",
+    "pausedToggle": "Paused (WCAG 2.2.2)",
+    "reverseToggle": "Counter-clockwise (ccw)",
+    "segmentsLabel": "Weighted color stops",
+    "addSegment": "Add color",
+    "fillLabel": "Perimeter fill arc",
+    "blendLabel": "Seam blend (normalized 0..1)",
+    "widthLabel": "Border thickness",
+    "durationLabel": "Orbit period",
+    "glowLabel": "Outer glow intensity",
+    "archetypesTitle": "2. Surface Archetypes (Independent Demo States)",
+    "archetypesDesc": "Drop v-orbit-border onto bordered topbar pills, multi-channel telemetry cards, or volume progress tiles.",
+    "archPillTitle": "Bordered Status Pill (inset: -1)",
+    "archPillDesc": "Negative inset aligns the orbiting ring directly over a 1px button border without layout shift.",
+    "archMultiTitle": "3-Channel Weighted Card + Pause",
+    "archMultiDesc": "Weights 1.0 : 2.3 : 1.7 automatically normalize to 20% / 46% / 34% across 360° with instant Pause/Resume.",
+    "archSingleTitle": "Single-Color Volume Arc",
+    "archSingleDesc": "When fill < 100%, the active arc sweeps smoothly along a subtle translucent perimeter track."
   },
   "maskedInput": {
     "title": "NuMaskedInput & NuPinInput",
