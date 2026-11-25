@@ -30,6 +30,9 @@ const FRAGMENT_SHADER_SRC = `
 precision highp float;
 varying vec2 v_ndc;
 uniform sampler2D u_tex;
+uniform sampler2D u_overlayTex;
+uniform float u_hasOverlay;
+uniform float u_overlayOpacity;
 uniform float u_yaw;
 uniform float u_pitch;
 uniform float u_tanHalfFov;
@@ -41,6 +44,13 @@ uniform float u_vSpan;
 uniform float u_wrapYaw;
 uniform float u_projType;
 uniform float u_planetRadius;
+
+vec4 compositeOverlay(vec4 baseColor, vec2 uv) {
+  if (u_hasOverlay < 0.5) return baseColor;
+  vec4 ov = texture2D(u_overlayTex, uv);
+  float a = clamp(ov.a * u_overlayOpacity, 0.0, 1.0);
+  return vec4(mix(baseColor.rgb, ov.rgb, a), 1.0);
+}
 
 void main() {
   if (u_projType > 1.5) {
@@ -59,7 +69,8 @@ void main() {
       gl_FragColor = vec4(0.03, 0.05, 0.1, 1.0);
       return;
     }
-    gl_FragColor = texture2D(u_tex, vec2(uFlat, vFlat));
+    vec2 uvFlat = vec2(uFlat, vFlat);
+    gl_FragColor = compositeOverlay(texture2D(u_tex, uvFlat), uvFlat);
     return;
   }
 
@@ -86,7 +97,8 @@ void main() {
       gl_FragColor = vec4(0.03, 0.05, 0.1, 1.0);
       return;
     }
-    gl_FragColor = texture2D(u_tex, vec2(uPlanet, vPlanet));
+    vec2 uvPlanet = vec2(uPlanet, vPlanet);
+    gl_FragColor = compositeOverlay(texture2D(u_tex, uvPlanet), uvPlanet);
     return;
   }
 
@@ -104,7 +116,8 @@ void main() {
     return;
   }
 
-  gl_FragColor = texture2D(u_tex, vec2(clamp(u, 0.0, 1.0), clamp(v, 0.0, 1.0)));
+  vec2 uvEq = vec2(clamp(u, 0.0, 1.0), clamp(v, 0.0, 1.0));
+  gl_FragColor = compositeOverlay(texture2D(u_tex, uvEq), uvEq);
 }
 `;
 
@@ -185,6 +198,15 @@ const props = defineProps({
     type: Boolean,
     default: true,
   },
+  /** Optional 2:1 equirectangular RGBA overlay raster (e.g. from renderEquirectangularHeatmapRaster) */
+  overlayRaster: {
+    type: Object,
+    default: null,
+  },
+  overlayOpacity: {
+    type: Number,
+    default: 0.72,
+  },
 });
 
 const emit = defineEmits(['load', 'error', 'camera-change', 'fullscreen-change']);
@@ -211,6 +233,7 @@ let glCtx = null;
 let glProgram = null;
 let glPosBuf = null;
 let glTexture = null;
+let glOverlayTexture = null;
 let glUniforms = null;
 let rafId = null;
 let lastTickMs = 0;
@@ -317,6 +340,9 @@ function compilePanoramaProgram(gl, customFragSrc = '') {
   glUniforms = {
     aPos: gl.getAttribLocation(prog, 'a_pos'),
     uTex: gl.getUniformLocation(prog, 'u_tex'),
+    uOverlayTex: gl.getUniformLocation(prog, 'u_overlayTex'),
+    uHasOverlay: gl.getUniformLocation(prog, 'u_hasOverlay'),
+    uOverlayOpacity: gl.getUniformLocation(prog, 'u_overlayOpacity'),
     uYaw: gl.getUniformLocation(prog, 'u_yaw'),
     uPitch: gl.getUniformLocation(prog, 'u_pitch'),
     uTanHalfFov: gl.getUniformLocation(prog, 'u_tanHalfFov'),
@@ -374,6 +400,41 @@ function uploadWebGlTexture(img) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
   glTexture = tex;
+}
+
+function uploadOverlayRasterTexture(raster) {
+  if (!glCtx) return;
+  const gl = glCtx;
+  if (glOverlayTexture) {
+    gl.deleteTexture(glOverlayTexture);
+    glOverlayTexture = null;
+  }
+  if (!raster) return;
+
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  if (raster.data && raster.width > 0 && raster.height > 0) {
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      raster.width,
+      raster.height,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      raster.data instanceof Uint8Array ? raster.data : new Uint8Array(raster.data.buffer || raster.data)
+    );
+  } else {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, raster);
+  }
+  glOverlayTexture = tex;
 }
 
 function syncCanvasResolution() {
@@ -447,6 +508,18 @@ function renderFrame(nowMs = nowClockMs()) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, glTexture);
       gl.uniform1i(glUniforms.uTex, 0);
+    }
+    if (glUniforms.uHasOverlay !== null) {
+      const hasOv = Boolean(glOverlayTexture && props.overlayRaster);
+      gl.uniform1f(glUniforms.uHasOverlay, hasOv ? 1.0 : 0.0);
+      if (glUniforms.uOverlayOpacity !== null) {
+        gl.uniform1f(glUniforms.uOverlayOpacity, Math.max(0, Math.min(1, Number(props.overlayOpacity) || 0)));
+      }
+      if (hasOv && glUniforms.uOverlayTex !== null) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, glOverlayTexture);
+        gl.uniform1i(glUniforms.uOverlayTex, 1);
+      }
     }
 
     const deg2rad = Math.PI / 180;
@@ -956,6 +1029,21 @@ watch(
   }
 );
 
+watch(
+  () => props.overlayRaster,
+  (nextRaster) => {
+    uploadOverlayRasterTexture(nextRaster);
+    renderFrame();
+  }
+);
+
+watch(
+  () => props.overlayOpacity,
+  () => {
+    renderFrame();
+  }
+);
+
 onMounted(() => {
   if (globalThis.document) {
     globalThis.document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -976,6 +1064,9 @@ onMounted(() => {
   } else {
     loadPanoramaSource(props.src);
   }
+  if (props.overlayRaster) {
+    uploadOverlayRasterTexture(props.overlayRaster);
+  }
 });
 
 onBeforeUnmount(() => {
@@ -994,6 +1085,7 @@ onBeforeUnmount(() => {
   }
   if (glCtx) {
     if (glTexture) glCtx.deleteTexture(glTexture);
+    if (glOverlayTexture) glCtx.deleteTexture(glOverlayTexture);
     if (glPosBuf) glCtx.deleteBuffer(glPosBuf);
     if (glProgram) glCtx.deleteProgram(glProgram);
     glCtx = null;
