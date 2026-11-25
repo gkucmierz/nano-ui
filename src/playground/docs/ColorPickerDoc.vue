@@ -1,31 +1,44 @@
 <script setup>
 import { ref } from 'vue';
 import NanoColorPickerOklch from '../../components/NanoColorPickerOklch.vue';
+import NanoSelect from '../../components/NanoSelect.vue';
+import NanoSwitch from '../../components/NanoSwitch.vue';
 import NanoCodeBlock from '../../components/NanoCodeBlock.vue';
 import { createDocTabs } from '../docSnippets.js';
 import { t } from '../../locales.js';
 
-const selectedColor = ref('oklch(0.65 0.18 250)');
+const selectedColor = ref('oklch(0.65 0.180 250)');
 const activeFormat = ref('oklch');
 
-// Independent demo states for Section 2 (Popover Swatch Mode)
+// Independent demo states for Section 2 (Popover Swatch Mode + Precision Controls)
 const swatchSmColor = ref('#6366f1');
-const swatchPillColor = ref('oklch(0.72 0.16 198)');
+const swatchPillColor = ref('oklch(0.72 0.160 198)');
+const swatchPillPrecision = ref('standard');
+const swatchPillFixedDecimals = ref(true);
 const swatchDisabledColor = ref('#64748b');
+
+const precisionOptions = [
+  { value: 'compact', label: 'Compact (L:2 C:2 H:0)' },
+  { value: 'standard', label: 'Standard (L:2 C:3 H:0)' },
+  { value: 'precise', label: 'Precise (L:3 C:3 H:1)' },
+  { value: 'high', label: 'High (L:4 C:4 H:2)' },
+];
 
 const codeTabs = createDocTabs({
   componentName: 'NanoColorPickerOklch',
   stateRef: 'brandColor',
-  initialValue: "'oklch(0.65 0.18 250)'",
+  initialValue: "'oklch(0.65 0.180 250)'",
   templateAttrs: [
     'v-model="brandColor"',
     'format="oklch"',
+    'precision="standard"',
+    ':fixed-decimals="true"',
     ':threshold="0.62"',
     'popover',
     'show-value',
   ],
   headlessImports: [
-    { symbols: ['parseColor', 'formatHex', 'formatOklch', 'getWcagContrastRatio'], path: 'dist/utils/colors.js' },
+    { symbols: ['parseColor', 'formatHex', 'formatOklch', 'resolveOklchPrecision', 'getColorDisplayMaxChars', 'getWcagContrastRatio'], path: 'dist/utils/colors.js' },
   ],
   apiSections: [
     {
@@ -33,6 +46,8 @@ const codeTabs = createDocTabs({
       items: [
         'modelValue: String (default: "oklch(0.65 0.18 250)") - Reactive color string (v-model)',
         'format: "oklch" | "hex" | "rgb" (default: "oklch") - Output format (supports v-model:format)',
+        'precision: "compact" | "standard" | "precise" | "high" | Number | { l, c, h } (default: "standard") - Decimal precision for OKLCH formatting and fixed min-width (CLS = 0)',
+        'fixedDecimals: Boolean (default: true) - Keeps trailing toFixed() zeros so pill width never flickers during drag',
         'popover: Boolean (default: false) - Compact swatch trigger opening a Teleported OKLCH popover (replaces native input[type=color])',
         'mode: "inline" | "popover" (default: "inline") - Explicit display mode alias for popover',
         'size: "sm" | "md" | "lg" (default: "md") - Swatch trigger height (32px / 36px / 40px) in popover mode',
@@ -117,11 +132,26 @@ const codeTabs = createDocTabs({
               id="cp-demo-pill"
               v-model="swatchPillColor"
               format="oklch"
+              :precision="swatchPillPrecision"
+              :fixed-decimals="swatchPillFixedDecimals"
               popover
               show-value
               size="md"
               aria-label="Labeled OKLCH color picker"
             />
+          </div>
+          <div class="precision-controls">
+            <NanoSelect
+              v-model="swatchPillPrecision"
+              :options="precisionOptions"
+              :searchable="false"
+              size="sm"
+              :aria-label="t('colorPicker.precisionLabel')"
+            />
+            <label class="precision-toggle-row">
+              <span>{{ t('colorPicker.fixedDecimalsLabel') }}</span>
+              <NanoSwitch v-model="swatchPillFixedDecimals" size="compact" />
+            </label>
           </div>
           <code class="popover-demo-code">{{ swatchPillColor }}</code>
         </div>
@@ -206,5 +236,22 @@ const codeTabs = createDocTabs({
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.76rem;
   color: var(--nano-text-muted);
+}
+
+.precision-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.precision-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.76rem;
+  color: var(--nano-text-secondary);
+  cursor: pointer;
+  user-select: none;
 }
 </style>
