@@ -11,7 +11,11 @@ import {
   isGridSelectKey,
   handleSelectableGridKeydown,
 } from '../utils/grid.js';
-import { computeAnchoredOverlayPosition } from '../utils/selectPositioning.js';
+import {
+  computeAnchoredOverlayPosition,
+  createFloatingPositionScheduler,
+  DEFAULT_FLOATING_EDGE_MARGIN_PX,
+} from '../utils/selectPositioning.js';
 
 const hasDomWindow = () => Boolean(globalThis.window);
 const hasDomDocument = () => Boolean(globalThis.document);
@@ -219,7 +223,7 @@ function updatePanelPosition() {
     viewportWidth: vw,
     viewportHeight: vh,
     gapPx: 6,
-    paddingPx: 8,
+    paddingPx: DEFAULT_FLOATING_EDGE_MARGIN_PX,
     align: 'end',
   });
 
@@ -379,12 +383,28 @@ watch(
   () => syncDocumentThemeState()
 );
 
+const isMounted = ref(false);
+
+const langResizeScheduler = createFloatingPositionScheduler(() => {
+  syncViewportMetrics();
+});
+
+const langScrollScheduler = createFloatingPositionScheduler(() => {
+  if (isOpen.value) {
+    updatePanelPosition();
+  }
+});
+
+const onLangWindowResize = () => langResizeScheduler.schedule();
+const onLangWindowScroll = () => langScrollScheduler.schedule();
+
 onMounted(() => {
+  isMounted.value = true;
   syncViewportMetrics();
   syncDocumentThemeState();
   if (hasDomWindow()) {
-    window.addEventListener('resize', syncViewportMetrics, { passive: true });
-    window.addEventListener('scroll', updatePanelPosition, { capture: true, passive: true });
+    window.addEventListener('resize', onLangWindowResize, { passive: true });
+    window.addEventListener('scroll', onLangWindowScroll, { capture: true, passive: true });
   }
   if (hasDomDocument()) {
     document.addEventListener('pointerdown', onDocumentPointerDown);
@@ -392,9 +412,11 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  langResizeScheduler.cancel();
+  langScrollScheduler.cancel();
   if (hasDomWindow()) {
-    window.removeEventListener('resize', syncViewportMetrics);
-    window.removeEventListener('scroll', updatePanelPosition, { capture: true });
+    window.removeEventListener('resize', onLangWindowResize);
+    window.removeEventListener('scroll', onLangWindowScroll, { capture: true });
   }
   if (hasDomDocument()) {
     document.removeEventListener('pointerdown', onDocumentPointerDown);
@@ -458,7 +480,7 @@ defineExpose({
       <kbd v-if="shortcutKey" class="nano-lang-kbd">{{ shortcutKey }}</kbd>
     </button>
 
-    <Teleport to="body">
+    <Teleport v-if="isMounted" to="body">
       <div
         v-if="isOpen && isMultiPicker"
         ref="panelRef"
