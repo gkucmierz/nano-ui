@@ -27,6 +27,7 @@ import {
 } from '../utils/viewport-storage.js'
 import { clamp } from '../utils/math.js'
 import { is, isCallable } from '../utils/type.js'
+import { projectEquirectangularToOrthographicDisc } from '../utils/sphericalEquirectangular.js'
 
 const props = defineProps({
   /** SVG width/height in px */
@@ -93,6 +94,8 @@ const props = defineProps({
   polygons: { type: Array, default: () => [] },
   /** Generic spherical overlay layers: [{ id, visible?, opacity?, interactive?, polygons: [...] }] */
   layers: { type: Array, default: () => [] },
+  /** Equirectangular (2:1) RGBA raster overlays projected orthographically onto the globe: [{ id?, data: Uint8ClampedArray, width, height, opacity?, visible?, blendMode?, topology? }] */
+  rasterLayers: { type: Array, default: () => [] },
   /** Subsolar point [sunLon, sunLat] in degrees for physical Lambert cosine day/night terminator */
   subsolarPoint: { type: Array, default: null },
   /** Enable built-in solar terminator (false | true | 'gradient' | 'line' | 'both') */
@@ -1318,10 +1321,83 @@ defineExpose({
   resetGlobeViewport,
 })
 
+const rasterCanvasRef = ref(null)
+const visibleRasterLayers = computed(() =>
+  Array.isArray(props.rasterLayers)
+    ? props.rasterLayers.filter((l) => l && l.visible !== false && l.data && l.width > 0 && l.height > 0)
+    : []
+)
+
+function renderGlobeRasterLayers() {
+  const canvas = rasterCanvasRef.value
+  const layers = visibleRasterLayers.value
+  if (!canvas || layers.length === 0) return
+  const ctx = canvas.getContext?.('2d')
+  if (!ctx) return
+
+  const outSize = Math.max(64, Math.min(512, Math.round(effectiveSize.value)))
+  if (canvas.width !== outSize || canvas.height !== outSize) {
+    canvas.width = outSize
+    canvas.height = outSize
+  }
+  ctx.clearRect(0, 0, outSize, outSize)
+
+  const camera = {
+    lonDeg: rotLon.value,
+    latDeg: rotLat.value
+  }
+  const radiusRatio = R / VIEW_SIZE
+
+  for (const layer of layers) {
+    const projected = projectEquirectangularToOrthographicDisc(
+      layer.data,
+      layer.width,
+      layer.height,
+      outSize,
+      camera,
+      {
+        radiusRatio,
+        zoom: globeZoom.value,
+        opacity: layer.opacity !== undefined ? Number(layer.opacity) : 0.85,
+        topology: layer.topology || 'sphere',
+        bilinear: layer.bilinear !== false
+      }
+    )
+
+    if (isCallable(globalThis.ImageData)) {
+      const imgData = new ImageData(projected, outSize, outSize)
+      if (layers.length === 1 && (!layer.blendMode || layer.blendMode === 'source-over')) {
+        ctx.putImageData(imgData, 0, 0)
+      } else if (globalThis.document?.createElement) {
+        const tmp = globalThis.document.createElement('canvas')
+        tmp.width = outSize
+        tmp.height = outSize
+        const tmpCtx = tmp.getContext?.('2d')
+        if (tmpCtx) {
+          tmpCtx.putImageData(imgData, 0, 0)
+          ctx.save()
+          ctx.globalCompositeOperation = layer.blendMode || 'source-over'
+          ctx.drawImage(tmp, 0, 0)
+          ctx.restore()
+        }
+      }
+    }
+  }
+}
+
+watch(
+  [visibleRasterLayers, rotLon, rotLat, globeZoom, effectiveSize],
+  () => {
+    renderGlobeRasterLayers()
+  },
+  { flush: 'post' }
+)
+
 onMounted(() => {
   isUnmounted = false
   loadGlobeViewport()
   startOrStopAutoRotate()
+  renderGlobeRasterLayers()
 })
 
 onUnmounted(() => {
@@ -1344,21 +1420,22 @@ onUnmounted(() => {
 
 <template>
   <div class="nano-globe-wrap" :style="{ '--globe-size': effectiveSize + 'px' }">
-    <svg
-      class="nano-globe-svg"
-      :class="{ 'is-dragging': isDragging, 'is-interactive': interactive }"
-      :width="effectiveSize"
-      :height="effectiveSize"
-      :viewBox="`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`"
-      role="img"
-      aria-label="Interactive 3D Orthographic Globe"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerUp"
-      @lostpointercapture="onPointerUp"
-      @wheel="onWheel"
-    >
+    <div class="nano-globe-stage" :style="{ width: effectiveSize + 'px', height: effectiveSize + 'px' }">
+      <svg
+        class="nano-globe-svg"
+        :class="{ 'is-dragging': isDragging, 'is-interactive': interactive }"
+        :width="effectiveSize"
+        :height="effectiveSize"
+        :viewBox="`0 0 ${VIEW_SIZE} ${VIEW_SIZE}`"
+        role="img"
+        aria-label="Interactive 3D Orthographic Globe"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerUp"
+        @lostpointercapture="onPointerUp"
+        @wheel="onWheel"
+      >
       <defs>
         <!-- 3D Spherical Ocean Radial Gradient -->
         <radialGradient :id="`${uid}-ocean`" cx="36%" cy="32%" r="68%" fx="32%" fy="28%">
@@ -1387,36 +1464,6 @@ onUnmounted(() => {
         </radialGradient>
       </defs>
 
-      <!-- Outer Soft Atmosphere Halo (Ring or Radial 100% -> 0% Gradient) -->
-      <template v-if="effectiveAtmosphereMode === 'gradient'">
-        <circle
-          :cx="CX"
-          :cy="CY"
-          :r="ATMO_GRAD_R"
-          class="nano-globe-atmosphere-gradient"
-          :fill="`url(#${uid}-atmo-grad)`"
-          pointer-events="none"
-        />
-      </template>
-      <template v-else-if="effectiveAtmosphereMode === 'ring'">
-        <circle
-          :cx="CX"
-          :cy="CY"
-          :r="ATMO_R + 6"
-          class="nano-globe-atmosphere-glow"
-          :fill="palette.atmosphereGlow"
-          pointer-events="none"
-        />
-        <circle
-          :cx="CX"
-          :cy="CY"
-          :r="ATMO_R"
-          class="nano-globe-atmosphere-ring"
-          :fill="palette.atmosphereOuter"
-          pointer-events="none"
-        />
-      </template>
-
       <!-- Spherical Layers (mathematically horizon-clipped to r <= R without offscreen SVG SaveLayer artifacts) -->
       <g
         class="nano-globe-sphere-layers"
@@ -1426,6 +1473,36 @@ onUnmounted(() => {
             : undefined
         "
       >
+        <!-- Outer Soft Atmosphere Halo (scales in lockstep with sphere zoom; Ring or Radial 100% -> 0% Gradient) -->
+        <template v-if="effectiveAtmosphereMode === 'gradient'">
+          <circle
+            :cx="CX"
+            :cy="CY"
+            :r="ATMO_GRAD_R"
+            class="nano-globe-atmosphere-gradient"
+            :fill="`url(#${uid}-atmo-grad)`"
+            pointer-events="none"
+          />
+        </template>
+        <template v-else-if="effectiveAtmosphereMode === 'ring'">
+          <circle
+            :cx="CX"
+            :cy="CY"
+            :r="ATMO_R + 6"
+            class="nano-globe-atmosphere-glow"
+            :fill="palette.atmosphereGlow"
+            pointer-events="none"
+          />
+          <circle
+            :cx="CX"
+            :cy="CY"
+            :r="ATMO_R"
+            class="nano-globe-atmosphere-ring"
+            :fill="palette.atmosphereOuter"
+            pointer-events="none"
+          />
+        </template>
+
         <!-- Ocean Sphere Base -->
         <circle
           :cx="CX"
@@ -1669,6 +1746,14 @@ onUnmounted(() => {
       </g>
     </svg>
 
+    <canvas
+      v-if="visibleRasterLayers.length > 0"
+      ref="rasterCanvasRef"
+      class="nano-globe-raster-canvas"
+      aria-hidden="true"
+    />
+    </div>
+
     <!-- Optional Interactive Controls Bar -->
     <div v-if="showControls" class="nano-globe-controls">
       <div class="nano-globe-order-pills" role="group" aria-label="Spherical Layers">
@@ -1749,16 +1834,33 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   gap: 0.65rem;
+  max-width: 100%;
+  overflow: hidden;
   -webkit-user-select: none;
   user-select: none;
+}
+
+.nano-globe-stage {
+  position: relative;
+  max-width: 100%;
+  overflow: hidden;
+  line-height: 0;
 }
 
 .nano-globe-svg {
   display: block;
   max-width: 100%;
   height: auto;
-  overflow: visible;
+  overflow: hidden;
   touch-action: none;
+}
+
+.nano-globe-raster-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .nano-globe-svg.is-interactive {
