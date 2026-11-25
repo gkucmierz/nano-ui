@@ -1,7 +1,17 @@
 /**
- * Smart DOM Ancestor Traversal (Option 2) & Adaptive 4-Mode Viewport Clamping (Option 3)
- * for NanoSelect dropdown positioning.
+ * Unified Floating Overlay Positioning Engine for `@gkucmierz/nano-ui`:
+ * - Smart DOM Ancestor Traversal (`findSafeSelectMount` / `findSafeAncestorMount`)
+ * - Document-root-safe Anchor Resolution (`resolveFloatingMountAnchor`, prevents double-`scrollY` drift)
+ * - Adaptive 4-Mode Viewport Clamping (`computeSelectDropdownLayout`, `computeFloatingPopoverLayout`)
+ * - Tooltip Viewport Placement (`computeTooltipViewportPlacement`, default `8px` 1-unit edge margin)
+ * - 60fps (`17ms`) Resize/Scroll Refresh Scheduler (`createFloatingPositionScheduler`)
  */
+
+import { is, isCallable } from './type.js';
+
+export const DEFAULT_FLOATING_EDGE_MARGIN_PX = 8;
+export const MODAL_FLOATING_EDGE_MARGIN_PX = 0;
+export const DEFAULT_FLOATING_REFRESH_MS = 17;
 
 const CLIPPING_OVERFLOW_RE = /(auto|scroll|hidden|clip)/i;
 const HARD_CLIP_RE = /(hidden|clip)/i;
@@ -11,18 +21,143 @@ const HARD_CLIP_RE = /(hidden|clip)/i;
  * for `position: absolute` children inside `mountEl`).
  */
 export const getPositionedReferenceEl = (mountEl) => {
-  if (!mountEl || typeof window === 'undefined' || typeof document === 'undefined') {
+  if (!mountEl || !globalThis.window || !globalThis.document) {
     return null;
   }
   let curr = mountEl;
   while (curr && curr !== document.body && curr !== document.documentElement && curr.nodeType === 1) {
-    const style = window.getComputedStyle ? window.getComputedStyle(curr) : null;
+    const style = isCallable(window.getComputedStyle) ? window.getComputedStyle(curr) : null;
     if (style && style.position && style.position !== 'static') {
       return curr;
     }
     curr = curr.parentNode;
   }
   return document.documentElement;
+};
+
+/**
+ * Resolves the exact coordinate-frame anchor for a floating overlay mounted either inside an
+ * escaped ancestor (`position: absolute`) or directly in the viewport (`position: fixed` or
+ * trigger-relative `position: absolute`).
+ *
+ * Critically guards `refEl === document.documentElement`: because `documentElement.getBoundingClientRect()`
+ * already includes `-window.scrollY / -window.scrollX`, adding `refEl.scrollTop / refEl.scrollLeft`
+ * would double-count scroll offsets and push floating panels downward by `+1x scrollY`.
+ */
+export const resolveFloatingMountAnchor = (
+  mountEl,
+  viewportEl = null,
+  { fixedFallback = false } = {}
+) => {
+  const win = globalThis.window;
+  const doc = globalThis.document;
+  const useAncestorMount = Boolean(mountEl && mountEl.nodeType === 1);
+
+  const screenRect =
+    viewportEl && isCallable(viewportEl.getBoundingClientRect)
+      ? viewportEl.getBoundingClientRect()
+      : {
+        top: 0,
+        left: 0,
+        right: win?.innerWidth || 1024,
+        bottom: win?.innerHeight || 768,
+        width: win?.innerWidth || 1024,
+        height: win?.innerHeight || 768,
+      };
+
+  let refEl = null;
+  let mountRect = fixedFallback ? { top: 0, left: 0 } : null;
+  let mountScrollLeft = 0;
+  let mountScrollTop = 0;
+
+  if (useAncestorMount) {
+    refEl = getPositionedReferenceEl(mountEl) || mountEl;
+    const rawRefRect = isCallable(refEl.getBoundingClientRect)
+      ? refEl.getBoundingClientRect()
+      : { top: 0, left: 0 };
+    mountRect = {
+      top: rawRefRect.top + (refEl.clientTop || 0),
+      left: rawRefRect.left + (refEl.clientLeft || 0),
+    };
+    const isDocRoot = Boolean(doc && refEl === doc.documentElement);
+    mountScrollLeft = isDocRoot ? 0 : (refEl.scrollLeft || 0);
+    mountScrollTop = isDocRoot ? 0 : (refEl.scrollTop || 0);
+  }
+
+  return {
+    useAncestorMount,
+    teleportTarget: useAncestorMount ? mountEl : 'body',
+    positionMode: useAncestorMount ? 'absolute' : fixedFallback ? 'fixed' : 'absolute',
+    refEl,
+    screenRect,
+    mountRect,
+    mountScrollLeft,
+    mountScrollTop,
+  };
+};
+
+/**
+ * Frame-paced (~60fps / 17ms) leading + trailing scheduler for scroll and window resize
+ * repositioning across selects, date/color pickers, tooltips, and modals.
+ */
+export const createFloatingPositionScheduler = (
+  updateFn,
+  {
+    minIntervalMs = DEFAULT_FLOATING_REFRESH_MS,
+    nowFn = () => (isCallable(globalThis.performance?.now) ? globalThis.performance.now() : Date.now()),
+    setTimer = (cb, ms) => globalThis.setTimeout(cb, ms),
+    clearTimer = (id) => globalThis.clearTimeout(id),
+  } = {}
+) => {
+  const interval = Math.max(0, Number(minIntervalMs) || 0);
+  let lastRunAt = -Infinity;
+  let pendingTimer = null;
+  let pendingArgs = null;
+
+  const invoke = (args) => {
+    lastRunAt = nowFn();
+    if (isCallable(updateFn)) {
+      updateFn(...args);
+    }
+  };
+
+  const cancel = () => {
+    if (pendingTimer !== null) {
+      clearTimer(pendingTimer);
+      pendingTimer = null;
+    }
+    pendingArgs = null;
+  };
+
+  const flush = (...overrideArgs) => {
+    const args = overrideArgs.length > 0 ? overrideArgs : (pendingArgs || []);
+    cancel();
+    invoke(args);
+  };
+
+  const schedule = (...args) => {
+    if (interval <= 0) {
+      invoke(args);
+      return;
+    }
+    const elapsed = nowFn() - lastRunAt;
+    if (elapsed >= interval && pendingTimer === null) {
+      invoke(args);
+      return;
+    }
+    pendingArgs = args;
+    if (pendingTimer === null) {
+      const delay = Math.max(1, Math.ceil(interval - Math.max(0, elapsed)));
+      pendingTimer = setTimer(() => {
+        const nextArgs = pendingArgs || [];
+        pendingTimer = null;
+        pendingArgs = null;
+        invoke(nextArgs);
+      }, delay);
+    }
+  };
+
+  return { schedule, flush, cancel };
 };
 
 /**
@@ -136,12 +271,14 @@ export const computeSelectDropdownLayout = ({
   maxDropdownHeight = 260,
   autoHeight = false,
   actualDropdownHeight = null,
+  actualDropdownWidth = null,
   actualChromeHeight = null,
   optionsScrollHeight = null,
+  panelWidth = null,
   gap = 6,
-  edgeMargin = 8,
+  edgeMargin = DEFAULT_FLOATING_EDGE_MARGIN_PX,
 } = {}) => {
-  const margin = Math.max(0, Number(edgeMargin ?? 8));
+  const margin = Math.max(0, Number(edgeMargin ?? DEFAULT_FLOATING_EDGE_MARGIN_PX));
   const rawScreenTop = screenRect?.top ?? 0;
   const rawScreenBottom = screenRect?.bottom ?? 768;
   const rawScreenLeft = screenRect?.left ?? 0;
@@ -158,14 +295,14 @@ export const computeSelectDropdownLayout = ({
 
   // Exact chrome height: search bar (~33px) + top/bottom 1px borders (2px) = 35px
   const chromeHeight =
-    typeof actualChromeHeight === 'number' && actualChromeHeight > 0
+    is(actualChromeHeight, 'number') && actualChromeHeight >= 0
       ? actualChromeHeight
       : searchable
         ? 35
         : 2;
   const chromePadding = 12;
   const estimatedOptionsHeight =
-    typeof optionsScrollHeight === 'number' && optionsScrollHeight > 0
+    is(optionsScrollHeight, 'number') && optionsScrollHeight > 0
       ? optionsScrollHeight
       : Math.max(46, optionsCount * 42 + chromePadding);
 
@@ -234,11 +371,36 @@ export const computeSelectDropdownLayout = ({
     screenTop = safeScreen.top + Math.max(0, (screenHeight - totalH) * 0.5);
   }
 
-  const desiredWidth = Math.min(Math.max(triggerRect.width, 220), screenWidth);
-  const screenLeft = Math.max(
-    safeScreen.left,
-    Math.min(triggerRect.left, safeScreen.right - desiredWidth)
+  const resolvedMaxWidth = Math.round(Math.min(360, screenWidth));
+  const resolvedMinWidth = Math.round(
+    triggerRect.width ? Math.min(triggerRect.width, screenWidth) : Math.min(220, screenWidth)
   );
+  const measuredWidth =
+    is(actualDropdownWidth, 'number') && Number.isFinite(actualDropdownWidth) && actualDropdownWidth > 0
+      ? Math.min(Math.max(actualDropdownWidth, resolvedMinWidth), resolvedMaxWidth)
+      : null;
+  const desiredWidth =
+    is(panelWidth, 'number') && Number.isFinite(panelWidth) && panelWidth > 0
+      ? Math.min(panelWidth, screenWidth)
+      : measuredWidth ?? Math.min(Math.max(triggerRect.width || 0, 220), screenWidth);
+
+  const trigRight = Number.isFinite(Number(triggerRect?.right))
+    ? Number(triggerRect.right)
+    : (triggerRect?.left ?? 0) + (triggerRect?.width ?? 0);
+
+  // Horizontal alignment:
+  // 1. Default 'start' (left-aligned to triggerRect.left) when full dropdown fits within safeScreen.right.
+  // 2. Flip to 'end' (right edge snapped flush to triggerRect.right, expanding leftward) when left-aligned
+  //    would overflow safeScreen.right.
+  // 3. Final clamp inside [safeScreen.left, safeScreen.right - desiredWidth] guarantees zero edge clipping.
+  let horizontalAlign = 'start';
+  let targetScreenLeft = triggerRect.left;
+  if (triggerRect.left + desiredWidth > safeScreen.right) {
+    horizontalAlign = 'end';
+    targetScreenLeft = trigRight - desiredWidth;
+  }
+  const maxAllowedLeft = Math.max(safeScreen.left, safeScreen.right - desiredWidth);
+  const screenLeft = Math.max(safeScreen.left, Math.min(targetScreenLeft, maxAllowedLeft));
 
   // Convert screen coordinates into `mountRect`-relative coordinates if mounted in an ancestor
   const localTop = mountRect
@@ -257,17 +419,153 @@ export const computeSelectDropdownLayout = ({
 
   return {
     placement,
+    horizontalAlign,
     optionsMaxHeight: Math.round(optionsMaxHeight),
     top: localTop,
     left: localLeft,
-    minWidth: Math.round(triggerRect.width ? Math.min(triggerRect.width, screenWidth) : 220),
-    maxWidth: Math.round(Math.min(360, screenWidth)),
+    panelWidth: Math.round(desiredWidth),
+    minWidth: resolvedMinWidth,
+    maxWidth: resolvedMaxWidth,
     spaceBelow: Math.round(spaceBelow),
     spaceAbove: Math.round(spaceAbove),
     screenHeight: Math.round(screenHeight),
     edgeMargin: Math.round(margin),
     topMarginPx,
     bottomMarginPx,
+  };
+};
+
+/**
+ * Unified one-call floating popover layout solver for click-triggered panels
+ * (`NanoColorPickerOklch`, `NanoDatePicker`, `NanoSelect`) sharing:
+ * - Safe ancestor traversal (`findSafeSelectMount`)
+ * - Document-root-safe scroll/border coordinate anchor (`resolveFloatingMountAnchor`)
+ * - 4-mode viewport placement & edge-margin clamping (`computeSelectDropdownLayout`)
+ */
+export const computeFloatingPopoverLayout = ({
+  triggerEl,
+  desiredHeight = 320,
+  actualHeight = null,
+  panelWidth = null,
+  searchable = false,
+  optionsCount = 8,
+  maxDropdownHeight = null,
+  autoHeight = false,
+  actualChromeHeight = 0,
+  optionsScrollHeight = null,
+  gap = 6,
+  edgeMargin = DEFAULT_FLOATING_EDGE_MARGIN_PX,
+  fixedFallback = true,
+} = {}) => {
+  if (!triggerEl || !isCallable(triggerEl.getBoundingClientRect)) {
+    return null;
+  }
+
+  const { mountEl, viewportEl, escapedScrollers } = findSafeSelectMount(triggerEl, desiredHeight);
+  const anchor = resolveFloatingMountAnchor(mountEl, viewportEl, { fixedFallback });
+  const triggerRect = triggerEl.getBoundingClientRect();
+
+  const resolvedScreenWidth = Math.max(
+    180,
+    (anchor.screenRect.right ?? anchor.screenRect.width ?? 1024) - (anchor.screenRect.left ?? 0)
+  );
+  const resolvedPanelWidth =
+    isCallable(panelWidth)
+      ? panelWidth({ triggerRect, screenRect: anchor.screenRect, screenWidth: resolvedScreenWidth })
+      : panelWidth;
+
+  const effectiveHeight =
+    is(actualHeight, 'number') && Number.isFinite(actualHeight) && actualHeight > 0
+      ? actualHeight
+      : desiredHeight;
+
+  const layout = computeSelectDropdownLayout({
+    triggerRect,
+    screenRect: anchor.screenRect,
+    mountRect: anchor.mountRect,
+    mountScrollLeft: anchor.mountScrollLeft,
+    mountScrollTop: anchor.mountScrollTop,
+    searchable,
+    optionsCount,
+    maxDropdownHeight: maxDropdownHeight !== null ? maxDropdownHeight : effectiveHeight,
+    autoHeight,
+    actualDropdownHeight: actualHeight,
+    actualChromeHeight,
+    optionsScrollHeight: optionsScrollHeight !== null ? optionsScrollHeight : effectiveHeight,
+    panelWidth: resolvedPanelWidth,
+    gap,
+    edgeMargin,
+  });
+
+  return {
+    ...layout,
+    mountEl,
+    viewportEl,
+    escapedScrollers,
+    useAncestorMount: anchor.useAncestorMount,
+    teleportTarget: anchor.teleportTarget,
+    positionMode: anchor.positionMode,
+    screenRect: anchor.screenRect,
+  };
+};
+
+/**
+ * Unified viewport placement for hover/touch-triggered tooltips (`GlobalTooltip`),
+ * sharing `clampFloatingBox2D` and the 1-unit (`8px`) `DEFAULT_FLOATING_EDGE_MARGIN_PX` token.
+ */
+export const computeTooltipViewportPlacement = ({
+  targetRect,
+  tooltipWidth = 140,
+  tooltipHeight = 28,
+  viewportWidth = 1280,
+  viewportHeight = 800,
+  gap = 10,
+  edgeMargin = DEFAULT_FLOATING_EDGE_MARGIN_PX,
+  arrowSafeInset = 16,
+} = {}) => {
+  const margin = Math.max(0, Number(edgeMargin ?? DEFAULT_FLOATING_EDGE_MARGIN_PX) || 0);
+  const vw = Math.max(64, Number(viewportWidth) || 1280);
+  const vh = Math.max(64, Number(viewportHeight) || 800);
+  const tw = Math.max(1, Number(tooltipWidth) || 140);
+  const th = Math.max(1, Number(tooltipHeight) || 28);
+  const safeGap = Math.max(0, Number(gap) || 0);
+
+  const rectTop = Number.isFinite(Number(targetRect?.top)) ? Number(targetRect.top) : margin;
+  const rectBottom = Number.isFinite(Number(targetRect?.bottom))
+    ? Number(targetRect.bottom)
+    : rectTop + Math.max(0, Number(targetRect?.height) || 0);
+  const rectLeft = Number.isFinite(Number(targetRect?.left)) ? Number(targetRect.left) : margin;
+  const rectWidth = Math.max(0, Number(targetRect?.width) || 0);
+
+  const spaceAbove = rectTop;
+  const spaceBelow = vh - rectBottom;
+
+  let rawTop = rectTop - th - safeGap;
+  let isBottom = false;
+  if (rawTop < margin || (spaceAbove < th + safeGap && spaceBelow > spaceAbove)) {
+    rawTop = rectBottom + safeGap;
+    isBottom = true;
+  }
+
+  const idealCenter = rectLeft + rectWidth / 2;
+  const rawLeft = idealCenter - tw / 2;
+
+  const clamped = clampFloatingBox2D(
+    { left: rawLeft, top: rawTop, width: tw, height: th },
+    { left: 0, top: 0, right: vw, bottom: vh },
+    margin
+  );
+
+  const calculatedArrowX = idealCenter - (clamped.left + tw / 2);
+  const maxArrowOffset = Math.max(0, tw / 2 - Math.max(0, Number(arrowSafeInset) || 0));
+  const arrowX = Math.max(-maxArrowOffset, Math.min(maxArrowOffset, calculatedArrowX));
+
+  return {
+    x: clamped.left,
+    y: clamped.top,
+    isBottom,
+    arrowX,
+    edgeMargin: margin,
   };
 };
 
