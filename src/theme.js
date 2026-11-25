@@ -5,14 +5,22 @@ const themeStorageCtrl = getScopedStorageController('nano-ui');
 
 const normalizeThemeValue = (val) => (val === 'light' || val === 'dark' ? val : null);
 
+const detectHostClassTheme = () => {
+  if (typeof document === 'undefined' || !document.documentElement?.classList) return null;
+  const cl = document.documentElement.classList;
+  const isLight = cl.contains('light') || cl.contains('theme-light');
+  const isDark = cl.contains('dark') || cl.contains('theme-dark');
+  if (isLight && !isDark) return 'light';
+  if (isDark && !isLight) return 'dark';
+  return null;
+};
+
 const detectHostExplicitTheme = () => {
   if (typeof document === 'undefined' || !document.documentElement) return null;
   const root = document.documentElement;
   const attr = normalizeThemeValue(root.getAttribute('data-theme'));
   if (attr) return attr;
-  if (root.classList?.contains('light') || root.classList?.contains('theme-light')) return 'light';
-  if (root.classList?.contains('dark') || root.classList?.contains('theme-dark')) return 'dark';
-  return null;
+  return detectHostClassTheme();
 };
 
 /**
@@ -62,6 +70,7 @@ export const syncDocumentColorSchemeFromDom = () => {
 };
 
 let colorSchemeObserverInstalled = false;
+let syncingFromObserver = false;
 const ensureColorSchemeObserver = () => {
   if (
     colorSchemeObserverInstalled ||
@@ -72,8 +81,29 @@ const ensureColorSchemeObserver = () => {
     return;
   }
   colorSchemeObserverInstalled = true;
-  const obs = new MutationObserver(() => {
-    syncDocumentColorSchemeFromDom();
+  const obs = new MutationObserver((mutations) => {
+    if (syncingFromObserver) return;
+    syncingFromObserver = true;
+    try {
+      const root = document.documentElement;
+      const classChanged = Array.isArray(mutations) && mutations.some((m) => m.attributeName === 'class');
+      const attrChanged = Array.isArray(mutations) && mutations.some((m) => m.attributeName === 'data-theme');
+      if (classChanged && !attrChanged) {
+        const classPolarity = detectHostClassTheme();
+        if (classPolarity) {
+          if (classPolarity === 'light') {
+            if (root.getAttribute('data-theme') !== 'light') {
+              root.setAttribute('data-theme', 'light');
+            }
+          } else if (root.getAttribute('data-theme') === 'light') {
+            root.removeAttribute('data-theme');
+          }
+        }
+      }
+      syncDocumentColorSchemeFromDom();
+    } finally {
+      syncingFromObserver = false;
+    }
   });
   obs.observe(document.documentElement, {
     attributes: true,
@@ -136,7 +166,16 @@ export const initTheme = ({
     if (document.documentElement.style) {
       document.documentElement.style.colorScheme = theme;
     }
-    document.documentElement.classList?.add('preload');
+    const rootEl = document.documentElement;
+    rootEl.classList?.add('preload');
+    if (typeof setTimeout === 'function') {
+      const preloadTimer = setTimeout(() => {
+        rootEl.classList?.remove('preload');
+      }, 60);
+      if (preloadTimer && typeof preloadTimer.unref === 'function') {
+        preloadTimer.unref();
+      }
+    }
     ensureColorSchemeObserver();
     return theme;
   } catch {
@@ -182,13 +221,32 @@ export const syncThemeWithHostDark = (isDark) => {
   return active;
 };
 
+/**
+ * Auto-initializes theme polarity on module evaluation.
+ * Respects VitePress or any host app that has already stamped an explicit theme
+ * (`<html class="dark|light">` or `<html data-theme="dark|light">`) so unrelated
+ * `localStorage` keys never create a dark-app + light-controls split-brain state.
+ */
+export const autoSyncHostThemeOnBoot = () => {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !document.documentElement) {
+    return null;
+  }
+  if (isVitePressHost()) {
+    const active = syncThemeWithHostDark(document.documentElement.classList.contains('dark'));
+    ensureColorSchemeObserver();
+    return active;
+  }
+  const hostExplicit = detectHostExplicitTheme();
+  if (hostExplicit) {
+    const active = syncThemeWithHostDark(hostExplicit === 'dark');
+    ensureColorSchemeObserver();
+    return active;
+  }
+  return initTheme();
+};
+
 // Immediate instant execution on module evaluation (respects VitePress or host explicit polarity)
-if (isVitePressHost()) {
-  syncThemeWithHostDark(document.documentElement.classList.contains('dark'));
-  ensureColorSchemeObserver();
-} else {
-  initTheme();
-}
+autoSyncHostThemeOnBoot();
 
 /**
  * Inlined client-side theme initialization logic.
