@@ -7,6 +7,11 @@ import { getScopedStorageController, normalizeStorageMode } from '../utils/stora
 import { lockModalBackgroundScroll, unlockModalBackgroundScroll } from '../utils/modalScrollLock.js';
 import { normalizeModalProcessState } from '../utils/modalProcess.js';
 import { extractFeatureTitleSlug, clampModalGeometryBox } from '../utils/modalGeometry.js';
+import {
+  clampFloatingBox2D,
+  createFloatingPositionScheduler,
+  MODAL_FLOATING_EDGE_MARGIN_PX,
+} from '../utils/selectPositioning.js';
 import { playNanoUiSound } from '../utils/sound-controller.js';
 import { is } from '../utils/type.js';
 
@@ -253,21 +258,19 @@ const startDrag = (e) => {
 const onDrag = (e) => {
   if (!isDragging.value) return;
 
-  let newX = initialPosX + (e.clientX - dragStartX);
-  let newY = initialPosY + (e.clientY - dragStartY);
+  const rawX = initialPosX + (e.clientX - dragStartX);
+  const rawY = initialPosY + (e.clientY - dragStartY);
 
-  // Bounds checking
-  const maxW = window.innerWidth;
-  const maxH = window.innerHeight;
+  // Modals allow flush docking to screen edges (MODAL_FLOATING_EDGE_MARGIN_PX = 0)
   const rect = modalWindow.value.getBoundingClientRect();
+  const clamped = clampFloatingBox2D(
+    { left: rawX, top: rawY, width: rect.width, height: rect.height },
+    { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight },
+    MODAL_FLOATING_EDGE_MARGIN_PX
+  );
 
-  if (newX < 0) newX = 0;
-  if (newY < 0) newY = 0;
-  if (newX + rect.width > maxW) newX = maxW - rect.width;
-  if (newY + rect.height > maxH) newY = maxH - rect.height;
-
-  posX.value = newX;
-  posY.value = newY;
+  posX.value = clamped.left;
+  posY.value = clamped.top;
 };
 
 const stopDrag = () => {
@@ -514,6 +517,27 @@ watch(effectiveStorageKey, (nextKey, prevKey) => {
   }
 });
 
+const modalResizeScheduler = createFloatingPositionScheduler(() => {
+  if (!isVisible.value || isMaximized.value) return;
+  if (posX.value === null && posY.value === null && curWidth.value === null && curHeight.value === null) {
+    return;
+  }
+  const clamped = clampScalarBox({
+    x: posX.value,
+    y: posY.value,
+    width: curWidth.value,
+    height: curHeight.value,
+  });
+  posX.value = clamped.x;
+  posY.value = clamped.y;
+  curWidth.value = clamped.width;
+  curHeight.value = clamped.height;
+});
+
+const onModalWindowResize = () => {
+  modalResizeScheduler.schedule();
+};
+
 watch(isVisible, async (newVal, oldVal) => {
   syncFullscreenHost();
   if (oldVal !== undefined && newVal !== oldVal) {
@@ -531,6 +555,7 @@ watch(isVisible, async (newVal, oldVal) => {
     lockModalBackgroundScroll(modalScrollLockToken);
     if (is(globalThis.window, Object)) {
       window.addEventListener('keydown', onGlobalKeyDown, { capture: true });
+      window.addEventListener('resize', onModalWindowResize, { passive: true });
     }
     await nextTick();
     if (props.okVariant === 'danger' && props.showCancel && cancelBtnRef.value) {
@@ -539,9 +564,11 @@ watch(isVisible, async (newVal, oldVal) => {
       modalOverlay.value.focus();
     }
   } else {
+    modalResizeScheduler.cancel();
     unlockModalBackgroundScroll(modalScrollLockToken);
     if (is(globalThis.window, Object)) {
       window.removeEventListener('keydown', onGlobalKeyDown, { capture: true });
+      window.removeEventListener('resize', onModalWindowResize);
     }
     stopDrag();
     stopResize();
@@ -549,12 +576,14 @@ watch(isVisible, async (newVal, oldVal) => {
 }, { immediate: true });
 
 onUnmounted(() => {
+  modalResizeScheduler.cancel();
   unlockModalBackgroundScroll(modalScrollLockToken);
   if (is(globalThis.document, Object)) {
     document.removeEventListener('fullscreenchange', syncFullscreenHost);
   }
   if (is(globalThis.window, Object)) {
     window.removeEventListener('keydown', onGlobalKeyDown, { capture: true });
+    window.removeEventListener('resize', onModalWindowResize);
   }
   stopDrag();
   stopResize();
