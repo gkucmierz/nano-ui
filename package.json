@@ -40,6 +40,7 @@
     "build:ssg": "vite build --mode ssg && node scripts/prerender.mjs",
     "prepublishOnly": "npm run test:unit && npm run build",
     "preview:app": "vite preview --outDir dist-app --port 33164 --host",
+    "serve:pwa": "vite build --mode app && vite preview --outDir dist-app --port 33164 --host",
     "preview:ssg": "vite preview --outDir dist-ssg --port 33164 --host",
     "serve:ssg": "npm run build:ssg && npm run preview:ssg",
     "prerender": "node scripts/prerender.mjs",
