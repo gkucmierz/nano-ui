@@ -17,6 +17,7 @@ import { nanosoundParser, NANOSOUND_COMPLETIONS } from './nanosound.js';
 import { glslParser, GLSL_COMPLETIONS } from './glsl.js';
 import { blenderParser, BLENDER_COMPLETIONS } from './blender.js';
 import { glbParser, GLB_COMPLETIONS } from './glb.js';
+import { logoParser, LOGO_COMPLETIONS } from './logo.js';
 
 export const CORE_PARSERS = [
   javascriptParser,
@@ -32,6 +33,7 @@ export const CORE_PARSERS = [
   glslParser,
   blenderParser,
   glbParser,
+  logoParser,
 ];
 
 export const EXTRA_PARSERS = [
@@ -92,6 +94,12 @@ export const PARSER_MAP = {
   glb: glbParser,
   gltf: glbParser,
   'gltf-binary': glbParser,
+  logo: logoParser,
+  logomocja: logoParser,
+  'imagine-logo': logoParser,
+  lgo: logoParser,
+  lgm: logoParser,
+  ucblogo: logoParser,
 };
 
 export {
@@ -119,4 +127,6 @@ export {
   BLENDER_COMPLETIONS,
   glbParser,
   GLB_COMPLETIONS,
+  logoParser,
+  LOGO_COMPLETIONS,
 };

@@ -10,6 +10,7 @@ import BadgeDoc from '../docs/BadgeDoc.vue';
 import TableDoc from '../docs/TableDoc.vue';
 import AlertDoc from '../docs/AlertDoc.vue';
 import RippleDoc from '../docs/RippleDoc.vue';
+import OrbitBorderDoc from '../docs/OrbitBorderDoc.vue';
 import TooltipDoc from '../docs/TooltipDoc.vue';
 import ModalDoc from '../docs/ModalDoc.vue';
 import ThreeDDonutChartDoc from '../docs/ThreeDDonutChartDoc.vue';
@@ -177,6 +178,17 @@ export const routes = [
       componentName: 'Ripple',
       type: 'directive',
       description: 'Ultra-lightweight, hardware-accelerated fluid radial wave ripple directive for Vue 3.',
+    },
+  },
+  {
+    path: '/docs/orbit-border',
+    name: 'OrbitBorder',
+    component: OrbitBorderDoc,
+    meta: {
+      title: 'v-orbit-border Directive | Nano UI',
+      componentName: 'OrbitBorder',
+      type: 'directive',
+      description: 'Proportional 1-to-N weighted-color orbiting conic border directive with partial perimeter fill, oklab tinting, and mask-composite: exclude.',
     },
   },
   {

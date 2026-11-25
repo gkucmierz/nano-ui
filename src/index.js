@@ -9,8 +9,11 @@ import {
   getZeroFoucHtml,
 } from './theme.js';
 import {
+  DEFAULT_LAG_DETECTOR_THRESHOLD_MS,
   createAdaptiveFpsGovernor,
   resolveHardwareQualitySeed,
+  evaluateSmoothnessSamples,
+  probeDeviceSmoothness,
 } from './utils/adaptiveFpsGovernor.js';
 import { useTheme, getNextTheme } from './composables/useTheme.js';
 import {
@@ -24,6 +27,15 @@ import {
   quatSlerp,
 } from './composables/useInertialStabilizer.js';
 import Ripple, { computeRippleGeometry, resolveRippleOptions } from './directives/ripple.js';
+import OrbitBorder, {
+  ORBIT_BORDER_CLASS,
+  ORBIT_BORDER_ACTIVE_CLASS,
+  ORBIT_BORDER_PAUSED_CLASS,
+  ORBIT_BORDER_DEFAULTS,
+  resolveOrbitBorderOptions,
+  computeOrbitBorderArcs,
+  buildOrbitBorderStyleVars,
+} from './directives/orbitBorder.js';
 import {
   DEFAULT_NANO_SOUND_STORAGE_KEY,
   NANO_SOUND_BROADCAST_CHANNEL,
@@ -422,6 +434,7 @@ import {
 import {
   NANO_COLOR_PRESETS,
   NANO_ACCENT_PRESETS,
+  OKLCH_PRECISION_PRESETS,
   pickNanoPresetByPort,
   isNanoColorPreset,
   resolveNanoColor,
@@ -438,6 +451,8 @@ import {
   oklchToRgb,
   formatHex,
   formatRgb,
+  resolveOklchPrecision,
+  getColorDisplayMaxChars,
   formatOklch,
 } from './utils/colors.js';
 import {
@@ -494,6 +509,7 @@ import {
   highlightBlender,
   highlightBpy,
   highlightGlb,
+  highlightLogo,
   splitHighlightedHtmlIntoLines,
   registerParser,
   unregisterParser,
@@ -538,6 +554,8 @@ import {
   BLENDER_COMPLETIONS,
   glbParser,
   GLB_COMPLETIONS,
+  logoParser,
+  LOGO_COMPLETIONS,
 } from './parsers/index.js';
 import {
   detectLangFromPath,
@@ -564,9 +582,16 @@ import {
   handleSelectableGridKeydown,
 } from './utils/grid.js';
 import {
+  DEFAULT_FLOATING_EDGE_MARGIN_PX,
+  MODAL_FLOATING_EDGE_MARGIN_PX,
+  DEFAULT_FLOATING_REFRESH_MS,
   findSafeSelectMount,
   findSafeAncestorMount,
+  resolveFloatingMountAnchor,
+  createFloatingPositionScheduler,
   computeSelectDropdownLayout,
+  computeFloatingPopoverLayout,
+  computeTooltipViewportPlacement,
   computeAdaptiveCardExpansion,
   getPositionedReferenceEl,
   clampFloatingBox2D,
@@ -640,13 +665,54 @@ import {
   configureGlobalStorage,
   getScopedStorageController,
 } from './utils/storage-controller.js';
+import {
+  SPHERICAL_DEG2RAD,
+  SPHERICAL_RAD2DEG,
+  EQUIRECTANGULAR_ASPECT_RATIO,
+  SPHERICAL_TOPOLOGIES,
+  normalizeLongitudeDeg,
+  lonLatToUnitVec3,
+  unitVec3ToLonLat,
+  lonLatToEquirectUv,
+  equirectUvToLonLat,
+  wrapEquirectangularPixel,
+  computeSphericalKdeGrid,
+  sampleEquirectangularRgba,
+  camVec3ToWorldVec3,
+  projectEquirectangularToOrthographicDisc,
+} from './utils/sphericalEquirectangular.js';
+import { renderEquirectangularHeatmapRaster } from './utils/sphericalRaster.js';
 import './style.css';
 
 export {
+  SPHERICAL_DEG2RAD,
+  SPHERICAL_RAD2DEG,
+  EQUIRECTANGULAR_ASPECT_RATIO,
+  SPHERICAL_TOPOLOGIES,
+  normalizeLongitudeDeg,
+  lonLatToUnitVec3,
+  unitVec3ToLonLat,
+  lonLatToEquirectUv,
+  equirectUvToLonLat,
+  wrapEquirectangularPixel,
+  computeSphericalKdeGrid,
+  sampleEquirectangularRgba,
+  camVec3ToWorldVec3,
+  projectEquirectangularToOrthographicDisc,
+  renderEquirectangularHeatmapRaster,
   Ripple,
   Ripple as vRipple,
   computeRippleGeometry,
   resolveRippleOptions,
+  OrbitBorder,
+  OrbitBorder as vOrbitBorder,
+  ORBIT_BORDER_CLASS,
+  ORBIT_BORDER_ACTIVE_CLASS,
+  ORBIT_BORDER_PAUSED_CLASS,
+  ORBIT_BORDER_DEFAULTS,
+  resolveOrbitBorderOptions,
+  computeOrbitBorderArcs,
+  buildOrbitBorderStyleVars,
   DEFAULT_NANO_SOUND_STORAGE_KEY,
   NANO_SOUND_BROADCAST_CHANNEL,
   VALID_NANO_SOUND_PRESETS,
@@ -980,6 +1046,7 @@ export {
   shortestAngleDiff,
   NANO_COLOR_PRESETS,
   NANO_ACCENT_PRESETS,
+  OKLCH_PRECISION_PRESETS,
   pickNanoPresetByPort,
   isNanoColorPreset,
   resolveNanoColor,
@@ -996,6 +1063,8 @@ export {
   oklchToRgb,
   formatHex,
   formatRgb,
+  resolveOklchPrecision,
+  getColorDisplayMaxChars,
   formatOklch,
   DEFAULT_TOKENS,
   countSlots,
@@ -1042,6 +1111,7 @@ export {
   highlightBlender,
   highlightBpy,
   highlightGlb,
+  highlightLogo,
   splitHighlightedHtmlIntoLines,
   GLB_MAGIC_UINT32,
   GLB_JSON_CHUNK_TYPE,
@@ -1082,6 +1152,8 @@ export {
   BLENDER_COMPLETIONS,
   glbParser,
   GLB_COMPLETIONS,
+  logoParser,
+  LOGO_COMPLETIONS,
   detectLangFromPath,
   detectMediaTypeFromPath,
   extractSvgIntrinsicDimensions,
@@ -1100,9 +1172,16 @@ export {
   detectRenderedGridColumns,
   isGridSelectKey,
   handleSelectableGridKeydown,
+  DEFAULT_FLOATING_EDGE_MARGIN_PX,
+  MODAL_FLOATING_EDGE_MARGIN_PX,
+  DEFAULT_FLOATING_REFRESH_MS,
   findSafeSelectMount,
   findSafeAncestorMount,
+  resolveFloatingMountAnchor,
+  createFloatingPositionScheduler,
   computeSelectDropdownLayout,
+  computeFloatingPopoverLayout,
+  computeTooltipViewportPlacement,
   computeAdaptiveCardExpansion,
   getPositionedReferenceEl,
   clampFloatingBox2D,
@@ -1143,8 +1222,11 @@ export {
   freezeThemeTransitions,
   syncDocumentColorSchemeFromDom,
   syncThemeWithHostDark,
+  DEFAULT_LAG_DETECTOR_THRESHOLD_MS,
   createAdaptiveFpsGovernor,
   resolveHardwareQualitySeed,
+  evaluateSmoothnessSamples,
+  probeDeviceSmoothness,
   useTheme,
   getNextTheme,
   useInertialStabilizer,
@@ -1231,6 +1313,7 @@ export default {
     const cp = componentPrefix ? `${componentPrefix}` : '';
 
     app.directive(`${dp}ripple`, Ripple);
+    app.directive(`${dp}orbit-border`, OrbitBorder);
     app.directive(`${dp}tooltip`, tooltipDirective);
     app.directive(`${dp}secret-pipe`, secretPipeDirective);
     app.directive(`${dp}fill-height`, fillHeightDirective);
