@@ -95,6 +95,7 @@ export const highlightGlsl = (code) => highlightCode(code, 'glsl');
 export const highlightBlender = (code) => highlightCode(code, 'bpy');
 export const highlightBpy = highlightBlender;
 export const highlightGlb = (code) => highlightCode(code, 'glb');
+export const highlightLogo = (code) => highlightCode(code, 'logo');
 
 /**
  * Splits syntax-highlighted HTML into per-line HTML fragments while balancing any
