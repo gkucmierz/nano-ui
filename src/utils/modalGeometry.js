@@ -1,4 +1,5 @@
 import { is } from './type.js';
+import { MODAL_FLOATING_EDGE_MARGIN_PX } from './selectPositioning.js';
 
 /**
  * Extracts a deterministic per-feature slug from a modal title by stripping
@@ -60,21 +61,24 @@ export function clampModalGeometryBox(
     minHeight = 200,
     fallbackWidth = 600,
     fallbackHeight = 460,
+    edgeMargin = MODAL_FLOATING_EDGE_MARGIN_PX,
   } = {}
 ) {
   const vw = is(viewportWidth, 'number') && viewportWidth > 0 ? viewportWidth : 1280;
   const vh = is(viewportHeight, 'number') && viewportHeight > 0 ? viewportHeight : 800;
-  const safeMinW = Math.min(minWidth, Math.max(240, vw - 16));
-  const safeMinH = Math.min(minHeight, Math.max(160, vh - 16));
+  const margin = Math.max(0, Number(edgeMargin ?? MODAL_FLOATING_EDGE_MARGIN_PX) || 0);
+  const sizeGutter = Math.max(16, margin * 2);
+  const safeMinW = Math.min(minWidth, Math.max(240, vw - sizeGutter));
+  const safeMinH = Math.min(minHeight, Math.max(160, vh - sizeGutter));
 
   let w = is(box?.width, 'number') && Number.isFinite(box.width) ? box.width : null;
   let h = is(box?.height, 'number') && Number.isFinite(box.height) ? box.height : null;
 
   if (w !== null) {
-    w = Math.max(safeMinW, Math.min(w, Math.max(safeMinW, vw - 16)));
+    w = Math.max(safeMinW, Math.min(w, Math.max(safeMinW, vw - sizeGutter)));
   }
   if (h !== null) {
-    h = Math.max(safeMinH, Math.min(h, Math.max(safeMinH, vh - 16)));
+    h = Math.max(safeMinH, Math.min(h, Math.max(safeMinH, vh - sizeGutter)));
   }
 
   let x = is(box?.x, 'number') && Number.isFinite(box.x) ? box.x : null;
@@ -83,24 +87,27 @@ export function clampModalGeometryBox(
   if (x !== null && y !== null) {
     const resolvedFallbackW = Math.min(
       resolveCssViewportPixels(fallbackWidth, vw, 600),
-      Math.max(safeMinW, vw - 16)
+      Math.max(safeMinW, vw - sizeGutter)
     );
     const resolvedFallbackH = Math.min(
       resolveCssViewportPixels(fallbackHeight, vh, 460),
-      Math.max(safeMinH, vh - 16)
+      Math.max(safeMinH, vh - sizeGutter)
     );
     const effectiveW = w ?? resolvedFallbackW;
     const effectiveH = h ?? resolvedFallbackH;
 
-    // Guarantee at least 160px of horizontal window & 48px of header remain reachable inside viewport
-    const requiredVisibleW = Math.min(effectiveW, Math.max(160, Math.min(effectiveW, vw - 16)));
-    const requiredVisibleH = Math.min(effectiveH, Math.max(48, Math.min(effectiveH, vh - 16)));
+    // Guarantee at least 160px of horizontal window & 48px of header remain reachable inside viewport.
+    // Modals default to `edgeMargin = 0` so they may dock flush against screen edges (unlike selects/tooltips at 8px).
+    const requiredVisibleW = Math.min(effectiveW, Math.max(160, Math.min(effectiveW, vw - sizeGutter)));
+    const requiredVisibleH = Math.min(effectiveH, Math.max(48, Math.min(effectiveH, vh - sizeGutter)));
 
-    const maxX = Math.max(0, vw - requiredVisibleW);
-    const maxY = Math.max(0, vh - requiredVisibleH);
+    const minX = margin;
+    const minY = margin;
+    const maxX = Math.max(minX, vw - margin - requiredVisibleW);
+    const maxY = Math.max(minY, vh - margin - requiredVisibleH);
 
-    x = Math.max(0, Math.min(x, maxX));
-    y = Math.max(0, Math.min(y, maxY));
+    x = Math.max(minX, Math.min(x, maxX));
+    y = Math.max(minY, Math.min(y, maxY));
   }
 
   return { x, y, width: w, height: h };
