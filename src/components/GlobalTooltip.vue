@@ -1,6 +1,11 @@
 <script setup>
 import { tooltipState, getActiveTooltipTarget } from '../composables/useTooltip.js';
 import { buildTooltipBubbleGeometry, computeTightTooltipWidth } from '../utils/tooltipGeometry.js';
+import {
+  computeTooltipViewportPlacement,
+  createFloatingPositionScheduler,
+  DEFAULT_FLOATING_EDGE_MARGIN_PX,
+} from '../utils/selectPositioning.js';
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 
 const tooltipRef = ref(null);
@@ -162,53 +167,21 @@ const computePlacementFromElement = () => {
   if (!tooltipState.isVisible || !tooltipRef.value || !tooltipState.targetRect) return false;
   if (!syncBoxDimensions()) return false;
 
-  const rect = tooltipState.targetRect;
-  const tooltipWidth = boxWidth.value;
-  const tooltipHeight = boxHeight.value;
+  const placed = computeTooltipViewportPlacement({
+    targetRect: tooltipState.targetRect,
+    tooltipWidth: boxWidth.value,
+    tooltipHeight: boxHeight.value,
+    viewportWidth: globalThis.window.innerWidth,
+    viewportHeight: globalThis.window.innerHeight,
+    gap: GAP,
+    edgeMargin: DEFAULT_FLOATING_EDGE_MARGIN_PX,
+    arrowSafeInset: 16,
+  });
 
-  const viewportWidth = globalThis.window.innerWidth;
-  const viewportHeight = globalThis.window.innerHeight;
-
-  const spaceAbove = rect.top;
-  const spaceBelow = viewportHeight - rect.bottom;
-
-  // Vertical positioning (prefer above with clean clearance above button border)
-  let top = rect.top - tooltipHeight - GAP;
-  isBottom.value = false;
-
-  if (top < 8 || (spaceAbove < tooltipHeight + GAP && spaceBelow > spaceAbove)) {
-    top = rect.bottom + GAP;
-    isBottom.value = true;
-  }
-
-  // Clamp bottom to viewport if it still overflows
-  if (top + tooltipHeight > viewportHeight - 8) {
-    top = Math.max(8, viewportHeight - tooltipHeight - 8);
-  }
-  if (top < 8) {
-    top = 8;
-  }
-
-  // Horizontal positioning
-  const idealCenter = rect.left + rect.width / 2;
-  const left = idealCenter - tooltipWidth / 2;
-
-  // Bounds checking for left/right
-  const minLeft = 8;
-  const maxLeft = Math.max(minLeft, viewportWidth - tooltipWidth - 8);
-  const actualLeft = Math.max(minLeft, Math.min(maxLeft, left));
-
-  // Difference between ideal target center and actual tooltip box center
-  const calculatedArrowX = idealCenter - (actualLeft + tooltipWidth / 2);
-
-  // Safe inset = arrowHalfWidth (5.5px) + shoulderRounding (1px) + cornerRadius (7px) + margin (2.5px) = 16px
-  const arrowSafeInset = 16;
-  const maxArrowOffset = Math.max(0, tooltipWidth / 2 - arrowSafeInset);
-  const clampedArrowX = Math.max(-maxArrowOffset, Math.min(maxArrowOffset, calculatedArrowX));
-
-  arrowX.value = clampedArrowX;
-  x.value = Math.round(actualLeft);
-  y.value = Math.round(top);
+  isBottom.value = placed.isBottom;
+  arrowX.value = placed.arrowX;
+  x.value = placed.x;
+  y.value = placed.y;
   return true;
 };
 
@@ -299,9 +272,21 @@ watch(tooltipRef, (el) => {
   }
 });
 
+const tooltipResizeScheduler = createFloatingPositionScheduler(() => {
+  if (tooltipState.isVisible) {
+    updatePosition();
+  }
+});
+
+const handleWindowResize = () => {
+  if (tooltipState.isVisible) {
+    tooltipResizeScheduler.schedule();
+  }
+};
+
 onMounted(() => {
   isMounted.value = true;
-  globalThis.window?.addEventListener?.('resize', updatePosition, { passive: true });
+  globalThis.window?.addEventListener?.('resize', handleWindowResize, { passive: true });
   globalThis.document?.addEventListener?.('fullscreenchange', syncTopLayerHost);
   globalThis.document?.addEventListener?.('toggle', syncTopLayerHost, true);
   if (globalThis.MutationObserver && globalThis.document?.documentElement) {
@@ -322,7 +307,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  globalThis.window?.removeEventListener?.('resize', updatePosition);
+  tooltipResizeScheduler.cancel();
+  globalThis.window?.removeEventListener?.('resize', handleWindowResize);
   globalThis.document?.removeEventListener?.('fullscreenchange', syncTopLayerHost);
   globalThis.document?.removeEventListener?.('toggle', syncTopLayerHost, true);
   if (resizeObserver) {
@@ -360,6 +346,8 @@ onUnmounted(() => {
         class="global-tooltip-glass"
         aria-hidden="true"
         :style="{
+          position: 'absolute',
+          pointerEvents: 'none',
           top: `${-bubbleGeometry.pad}px`,
           left: `${-bubbleGeometry.pad}px`,
           width: `${bubbleGeometry.svgWidth}px`,
@@ -376,6 +364,8 @@ onUnmounted(() => {
         :height="bubbleGeometry.svgHeight"
         :viewBox="bubbleGeometry.viewBox"
         :style="{
+          position: 'absolute',
+          pointerEvents: 'none',
           top: `${-bubbleGeometry.pad}px`,
           left: `${-bubbleGeometry.pad}px`,
           width: `${bubbleGeometry.svgWidth}px`,
