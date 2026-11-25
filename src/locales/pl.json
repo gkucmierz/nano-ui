@@ -58,6 +58,7 @@
     "panorama360": "Nano Panorama 360° (Sfera 2:1)",
     "layoutDirectives": "Dyrektywy Układu, CSHR & Collapsible",
     "ripple": "Dyrektywa v-ripple",
+    "orbitBorder": "Dyrektywa v-orbit-border",
     "tooltip": "Dyrektywa v-tooltip"
   },
   "common": {
@@ -286,7 +287,9 @@
     "sec2Desc": "Dodaj atrybut popover, aby wyrenderować stacjonarną próbkę 32px / 36px (CLS = 0) otwierającą pływający panel OKLCH w Teleport z obsługą klawisza ESC i automatycznym pozycjonowaniem w oknie.",
     "swatchSmLabel": "Próbka kompaktowa (size=\"sm\", HEX)",
     "swatchPillLabel": "Pigułka z wartością (show-value, OKLCH)",
-    "swatchDisabledLabel": "Zablokowana próbka (disabled)"
+    "swatchDisabledLabel": "Zablokowana próbka (disabled)",
+    "precisionLabel": "Precyzja OKLCH (toFixed)",
+    "fixedDecimalsLabel": "Stałe zera po przecinku (CLS = 0)"
   },
   "rippleDoc": {
     "title": "Dyrektywa v-ripple — Geometria Euklidesowa i Konfigurator Fali",
@@ -317,6 +320,35 @@
     "archListDesc": "Obniżone krycie (opacity: 0.16) i wydłużony czas (640ms) zapewniają spokojne potwierdzenie kliknięcia wiersza.",
     "archGuardTitle": "Blokada Poka-Yoke (disabled & prefers-reduced-motion)",
     "archGuardDesc": "Dyrektywa automatycznie milknie dla atrybutów disabled, aria-disabled=\"true\", prawego przycisku myszy oraz v-ripple=\"false\"."
+  },
+  "orbitBorderDoc": {
+    "title": "Dyrektywa v-orbit-border — Ważona Obiegająca Obwódka (Aureola)",
+    "desc": "Dyrektywa obiegającego obramowania na ::before z mask-composite: exclude (CLS = 0), obsługująca dowolną liczbę ważonych kolorów [{ color, weight }] normalizowanych do sumy 1, częściowe wypełnienie obwodu (0–100%), percepcyjne mieszanie oklab, wyrównanie inset dla przycisków-pigułek oraz opt-in prefers-reduced-motion.",
+    "labTitle": "1. Interaktywne Laboratorium Ważonej Orbity",
+    "labDesc": "Dodaj od 1 do 5 segmentów z wagami (np. 1.0 + 2.3 = 3.3 -> 30.3% / 69.7%), dostosuj wypełnienie obwodu, grubość, okres obrotu, poświatę i pauzę z podglądem kątów na żywo.",
+    "stageHeadline": "Ważony Obrys Stożkowy (Bez Nadpisywania Tła)",
+    "stageSub": "Zachowuje glassmorphism, gradienty i :focus-visible elementu nadrzędnego, animując wyłącznie zmienną @property --nano-border-angle",
+    "telemetryWeightSum": "Suma wag (Σw)",
+    "telemetryFillArc": "Aktywny łuk (fill)",
+    "telemetrySegments": "Udziały po normalizacji",
+    "activeToggle": "Obwódka aktywna",
+    "pausedToggle": "Pauza (WCAG 2.2.2)",
+    "reverseToggle": "Obrót przeciwny (ccw)",
+    "segmentsLabel": "Ważone kolory",
+    "addSegment": "Dodaj kolor",
+    "fillLabel": "Wypełnienie obwodu",
+    "blendLabel": "Płynny styk kolorów (skala 0..1)",
+    "widthLabel": "Grubość obramowania",
+    "durationLabel": "Okres pełnego obrotu",
+    "glowLabel": "Intensywność poświaty",
+    "archetypesTitle": "2. Archetypy Powierzchni (Niezależne Stany)",
+    "archetypesDesc": "Jednolinijkowe użycie v-orbit-border na przyciskach paska górnego, wielokanałowych kartach i kafelkach postępu.",
+    "archPillTitle": "Przycisk Statusu / Pigułka (inset: -1)",
+    "archPillDesc": "Ujemny inset nakłada pierścień dokładnie na 1px obramowanie przycisku bez przesunięcia układu.",
+    "archMultiTitle": "Karta 3-Kanałowa + Pauza",
+    "archMultiDesc": "Wagi 1.0 : 2.3 : 1.7 automatycznie normalizują się do 20% / 46% / 34% obwodu z natychmiastową pauzą.",
+    "archSingleTitle": "Jednokolorowy Łuk Objętościowy",
+    "archSingleDesc": "Dla fill < 100% aktywny łuk krąży wzdłuż delikatnego, półprzezroczystego toru obwodu."
   },
   "maskedInput": {
     "title": "NuMaskedInput & NuPinInput",
