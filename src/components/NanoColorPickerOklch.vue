@@ -5,6 +5,7 @@ import {
   formatHex,
   formatRgb,
   formatOklch,
+  getColorDisplayMaxChars,
   oklchToRgb,
   getMaxOklchChroma,
   getContrastTextColor,
@@ -12,9 +13,9 @@ import {
 } from '../utils/colors.js';
 import { clamp, normalizeAngle } from '../utils/math.js';
 import {
-  findSafeSelectMount,
-  computeSelectDropdownLayout,
-  getPositionedReferenceEl,
+  computeFloatingPopoverLayout,
+  createFloatingPositionScheduler,
+  DEFAULT_FLOATING_EDGE_MARGIN_PX,
 } from '../utils/selectPositioning.js';
 
 const isFn = (val) => Object.prototype.toString.call(val) === '[object Function]';
@@ -42,6 +43,14 @@ const props = defineProps({
     type: String,
     default: 'oklch',
     validator: (v) => ['oklch', 'hex', 'rgb'].includes(v),
+  },
+  precision: {
+    type: [String, Number, Object],
+    default: 'standard',
+  },
+  fixedDecimals: {
+    type: Boolean,
+    default: true,
   },
   mode: {
     type: String,
@@ -182,7 +191,12 @@ const currentOklchObj = computed(() => ({
   h: hue.value,
 }));
 
-const oklchString = computed(() => formatOklch(currentOklchObj.value));
+const oklchString = computed(() =>
+  formatOklch(currentOklchObj.value, {
+    precision: props.precision,
+    fixedDecimals: props.fixedDecimals,
+  })
+);
 const hexString = computed(() => formatHex(currentOklchObj.value));
 const rgbString = computed(() => formatRgb(currentOklchObj.value));
 
@@ -191,6 +205,10 @@ const formattedValue = computed(() => {
   if (activeFormat.value === 'rgb') return rgbString.value;
   return oklchString.value;
 });
+
+const swatchCodeStyle = computed(() => ({
+  minWidth: `${getColorDisplayMaxChars(activeFormat.value, props.precision)}ch`,
+}));
 
 const presetItems = computed(() =>
   CURATED_OKLCH_PRESETS.map((item) => {
@@ -315,61 +333,43 @@ const scheduleWheelRender = () => {
 const updatePopoverPosition = ({ forceResolveMount = false } = {}) => {
   if (!isPopoverMode.value || (!isOpen.value && !forceResolveMount) || !triggerRef.value || !globalThis.window) return;
   popoverTheme.value = resolveHostPopoverTheme();
-  const win = globalThis.window;
-  const { mountEl, viewportEl } = findSafeSelectMount(triggerRef.value, 368);
-  const useAncestorMount = Boolean(mountEl && mountEl.nodeType === 1);
-  teleportTarget.value = useAncestorMount ? mountEl : 'body';
-
-  const triggerRect = triggerRef.value.getBoundingClientRect();
-  const screenRect =
-    viewportEl && isFn(viewportEl.getBoundingClientRect)
-      ? viewportEl.getBoundingClientRect()
-      : {
-        top: 0,
-        left: 0,
-        right: win.innerWidth || 1024,
-        bottom: win.innerHeight || 768,
-        width: win.innerWidth || 1024,
-        height: win.innerHeight || 768,
-      };
-
-  const refEl = useAncestorMount ? getPositionedReferenceEl(mountEl) : null;
-  const refRect = refEl && isFn(refEl.getBoundingClientRect)
-    ? refEl.getBoundingClientRect()
-    : { top: 0, left: 0 };
-  const scrollLeft = useAncestorMount && refEl ? (refEl.scrollLeft || 0) : 0;
-  const scrollTop = useAncestorMount && refEl ? (refEl.scrollTop || 0) : 0;
-
   const actualH = popoverPanelRef.value?.offsetHeight || 346;
-  const panelWidth = Math.min(348, Math.max(296, (screenRect.width || 360) - 16));
-  const layout = computeSelectDropdownLayout({
-    triggerRect,
-    screenRect,
-    mountRect: refRect,
-    mountScrollLeft: scrollLeft,
-    mountScrollTop: scrollTop,
+  const layout = computeFloatingPopoverLayout({
+    triggerEl: triggerRef.value,
+    desiredHeight: 368,
+    actualHeight: actualH,
+    panelWidth: ({ screenWidth }) => Math.min(348, Math.max(296, screenWidth - 16)),
     searchable: false,
     optionsCount: 8,
     maxDropdownHeight: actualH,
-    actualDropdownHeight: actualH,
     actualChromeHeight: 0,
     optionsScrollHeight: actualH,
     gap: 6,
-    edgeMargin: 8,
+    edgeMargin: DEFAULT_FLOATING_EDGE_MARGIN_PX,
+    fixedFallback: true,
   });
+  if (!layout) return;
 
-  const maxLeft = useAncestorMount
-    ? Math.max(8, (screenRect.width || 1024) - panelWidth - 8)
-    : Math.max(8, (win.innerWidth || 1024) - panelWidth - 8);
-  const clampedLeft = Math.min(maxLeft, Math.max(8, Math.round(Number(layout.left) || 0)));
-
+  teleportTarget.value = layout.teleportTarget;
   popoverStyle.value = {
-    position: useAncestorMount ? 'absolute' : 'fixed',
+    position: layout.positionMode,
     top: `${Math.round(Number(layout.top) || 0)}px`,
-    left: `${clampedLeft}px`,
-    width: `${panelWidth}px`,
+    left: `${Math.round(Number(layout.left) || 0)}px`,
+    width: `${layout.panelWidth}px`,
     zIndex: 10055,
   };
+};
+
+const popoverPositionScheduler = createFloatingPositionScheduler(() => {
+  if (isPopoverMode.value && isOpen.value) {
+    updatePopoverPosition();
+  }
+});
+
+const onPopoverViewportChange = () => {
+  if (isPopoverMode.value && isOpen.value) {
+    popoverPositionScheduler.schedule();
+  }
 };
 
 const openPopover = async () => {
@@ -426,15 +426,18 @@ const handleWindowKeyDown = (event) => {
   }
 };
 
+const isMounted = ref(false);
+
 onMounted(() => {
+  isMounted.value = true;
   if (!isPopoverMode.value) {
     renderPolarWheelCanvas();
   }
   if (globalThis.window) {
     globalThis.window.addEventListener('pointerdown', handleOutsidePointerDown, true);
     globalThis.window.addEventListener('keydown', handleWindowKeyDown, true);
-    globalThis.window.addEventListener('resize', updatePopoverPosition);
-    globalThis.window.addEventListener('scroll', updatePopoverPosition, true);
+    globalThis.window.addEventListener('resize', onPopoverViewportChange, { passive: true });
+    globalThis.window.addEventListener('scroll', onPopoverViewportChange, { capture: true, passive: true });
   }
 });
 
@@ -616,6 +619,7 @@ const copyValue = async () => {
 };
 
 onUnmounted(() => {
+  popoverPositionScheduler.cancel();
   stopDiscDrag();
   if (copyTimer) {
     clearTimeout(copyTimer);
@@ -628,8 +632,8 @@ onUnmounted(() => {
   if (globalThis.window) {
     globalThis.window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
     globalThis.window.removeEventListener('keydown', handleWindowKeyDown, true);
-    globalThis.window.removeEventListener('resize', updatePopoverPosition);
-    globalThis.window.removeEventListener('scroll', updatePopoverPosition, true);
+    globalThis.window.removeEventListener('resize', onPopoverViewportChange);
+    globalThis.window.removeEventListener('scroll', onPopoverViewportChange, { capture: true });
   }
 });
 
@@ -685,7 +689,7 @@ defineExpose({
       @click="togglePopover"
     >
       <span class="nano-oklch-swatch-chip" :style="{ backgroundColor: hexString }"></span>
-      <span v-if="showValue" class="nano-oklch-swatch-code">{{ formattedValue }}</span>
+      <span v-if="showValue" class="nano-oklch-swatch-code" :style="swatchCodeStyle">{{ formattedValue }}</span>
       <svg
         v-if="showValue"
         class="nano-oklch-swatch-chevron"
@@ -703,8 +707,8 @@ defineExpose({
       </svg>
     </button>
 
-    <!-- Teleported Floating Panel (Popover Mode) -->
-    <Teleport v-if="isPopoverMode" :to="teleportTarget">
+    <!-- Teleported Floating Panel (Popover Mode, SSR-hydration-safe via isMounted) -->
+    <Teleport v-if="isMounted && isPopoverMode" :to="teleportTarget">
       <div
         v-if="isOpen"
         ref="popoverPanelRef"
@@ -1081,6 +1085,8 @@ defineExpose({
 }
 
 .nano-oklch-swatch-code {
+  display: inline-block;
+  text-align: left;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.76rem;
   font-weight: 600;
