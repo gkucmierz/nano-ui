@@ -63,7 +63,7 @@ export const PLAYGROUND_NAV_ITEMS = [
     docFile: 'EcosystemDoc.vue',
     localeKeys: [],
     componentTag: '@gkucmierz/storage-controller',
-    keywords: 'ecosystem deps dependencies 1st-party storage-controller key-controller nano-sound dport utils acronym DA_NU localStorage sessionStorage',
+    keywords: 'ecosystem deps dependencies 1st-party storage-controller key-controller nano-sound dport utils acronym DA_NU localStorage sessionStorage NanoTree drzewo tree',
   },
   {
     id: '/docs/typography',
@@ -94,7 +94,7 @@ export const PLAYGROUND_NAV_ITEMS = [
     docFile: 'ButtonDoc.vue',
     localeKeys: [],
     componentTag: '.nano-btn',
-    keywords: 'button przycisk group grupa primary secondary danger ghost icon action click',
+    keywords: 'button przycisk NanoButton group grupa primary secondary danger ghost icon action click',
   },
   {
     id: '/docs/inputs',
@@ -134,7 +134,7 @@ export const PLAYGROUND_NAV_ITEMS = [
     docFile: 'SwitchDoc.vue',
     localeKeys: ['switch'],
     componentTag: 'NanoSwitch',
-    keywords: 'switch przelacznik toggle boolean indeterminate trojstanowy tri-state checkbox',
+    keywords: 'switch przelacznik toggle boolean indeterminate trojstanowy tri-state checkbox NanoCheckbox',
   },
   {
     id: '/docs/slider',
@@ -245,7 +245,7 @@ export const PLAYGROUND_NAV_ITEMS = [
     docFile: 'ModalDoc.vue',
     localeKeys: [],
     componentTag: 'NanoModal',
-    keywords: 'modal dialog okno popup overlay escape esc draggable shortcuts NanoLightbox lightbox backdrop blur zoom',
+    keywords: 'modal dialog NanoDialog okno popup overlay escape esc draggable shortcuts NanoLightbox lightbox backdrop blur zoom NanoProcessBadge NanoProcessButton process',
   },
   {
     id: '/docs/splitter',
@@ -305,7 +305,7 @@ export const PLAYGROUND_NAV_ITEMS = [
     docFile: 'AlertDoc.vue',
     localeKeys: [],
     componentTag: '.nano-alert',
-    keywords: 'alert baner banner info warning error danger success komunikat powiadomienie',
+    keywords: 'alert NanoAlert baner banner info warning error danger success komunikat powiadomienie',
   },
   {
     id: '/docs/channel-osd',
@@ -315,7 +315,7 @@ export const PLAYGROUND_NAV_ITEMS = [
     docFile: 'ChannelOsdDoc.vue',
     localeKeys: [],
     componentTag: 'NanoChannelOsd',
-    keywords: 'osd channel tv hud kanal numeryczny ekran overlay',
+    keywords: 'osd channel tv hud kanal numeryczny ekran overlay NanoWelcomeHud WelcomeHud',
   },
   // Advanced, 3D & Visualization
   {
@@ -478,6 +478,16 @@ export const PLAYGROUND_NAV_ITEMS = [
     localeKeys: [],
     componentTag: 'v-ripple',
     keywords: 'directive dyrektywa ripple fala wave click touch animation efekt',
+  },
+  {
+    id: '/docs/orbit-border',
+    to: '/docs/orbit-border',
+    sectionKey: 'nav.directives',
+    navKey: 'nav.orbitBorder',
+    docFile: 'OrbitBorderDoc.vue',
+    localeKeys: ['orbitBorderDoc'],
+    componentTag: 'v-orbit-border',
+    keywords: 'directive dyrektywa orbit border aureola halo obwodka obramowanie conic gradient weight waga ratio proporcje fill wypelnienie mask-composite oklab',
   },
   {
     id: '/docs/layout-directives',
