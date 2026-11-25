@@ -2,9 +2,9 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { currentLang } from '../locales.js';
 import {
-  findSafeSelectMount,
-  computeSelectDropdownLayout,
-  getPositionedReferenceEl,
+  computeFloatingPopoverLayout,
+  createFloatingPositionScheduler,
+  DEFAULT_FLOATING_EDGE_MARGIN_PX,
 } from '../utils/selectPositioning.js';
 import { handleSelectableGridKeydown } from '../utils/grid.js';
 import {
@@ -181,58 +181,45 @@ const effectivePlaceholder = computed(() => {
 });
 
 const updatePopoverPosition = () => {
-  if (!isOpen.value || !triggerRef.value || typeof window === 'undefined') return;
-  const { mountEl, viewportEl } = findSafeSelectMount(triggerRef.value, 336);
-  const useAncestorMount = Boolean(mountEl && mountEl.nodeType === 1);
-  teleportTarget.value = useAncestorMount ? mountEl : 'body';
-
-  const triggerRect = triggerRef.value.getBoundingClientRect();
-  const screenRect =
-    viewportEl && typeof viewportEl.getBoundingClientRect === 'function'
-      ? viewportEl.getBoundingClientRect()
-      : {
-        top: 0,
-        left: 0,
-        right: window.innerWidth || 1024,
-        bottom: window.innerHeight || 768,
-        width: window.innerWidth || 1024,
-        height: window.innerHeight || 768,
-      };
-
-  const refEl = useAncestorMount ? getPositionedReferenceEl(mountEl) : null;
-  const refRect = refEl && typeof refEl.getBoundingClientRect === 'function'
-    ? refEl.getBoundingClientRect()
-    : { top: 0, left: 0 };
-  const scrollLeft = useAncestorMount && refEl ? (refEl.scrollLeft || 0) : 0;
-  const scrollTop = useAncestorMount && refEl ? (refEl.scrollTop || 0) : 0;
-
+  if (!isOpen.value || !triggerRef.value || !globalThis.window) return;
   const actualH = popoverRef.value?.offsetHeight || (props.showPresets ? 334 : 292);
-  const layout = computeSelectDropdownLayout({
-    triggerRect,
-    screenRect,
-    mountRect: refRect,
-    mountScrollLeft: scrollLeft,
-    mountScrollTop: scrollTop,
+  const layout = computeFloatingPopoverLayout({
+    triggerEl: triggerRef.value,
+    desiredHeight: 336,
+    actualHeight: actualH,
+    panelWidth: ({ triggerRect }) =>
+      Math.min(316, Math.max(288, Math.round(triggerRect.width || 0))),
     searchable: false,
     optionsCount: 7,
     maxDropdownHeight: actualH,
-    actualDropdownHeight: actualH,
     actualChromeHeight: 0,
     optionsScrollHeight: actualH,
     gap: 6,
-    edgeMargin: 8,
+    edgeMargin: DEFAULT_FLOATING_EDGE_MARGIN_PX,
+    fixedFallback: true,
   });
+  if (!layout) return;
 
-  const baseWidth = Math.max(288, Math.round(triggerRect.width || 0), Number(layout.minWidth) || 288);
-  const clampedWidth = Math.min(316, Math.max(288, baseWidth));
-
+  teleportTarget.value = layout.teleportTarget;
   popoverStyle.value = {
-    position: useAncestorMount ? 'absolute' : 'fixed',
+    position: layout.positionMode,
     top: `${Math.round(Number(layout.top) || 0)}px`,
     left: `${Math.round(Number(layout.left) || 0)}px`,
-    width: `${clampedWidth}px`,
+    width: `${layout.panelWidth}px`,
     zIndex: 10050,
   };
+};
+
+const datePositionScheduler = createFloatingPositionScheduler(() => {
+  if (isOpen.value) {
+    updatePopoverPosition();
+  }
+});
+
+const onDateViewportChange = () => {
+  if (isOpen.value) {
+    datePositionScheduler.schedule();
+  }
 };
 
 const focusDayAt = (idx) => {
@@ -343,21 +330,25 @@ const handleKeyDown = (e) => {
   }
 };
 
+const isMounted = ref(false);
+
 onMounted(() => {
-  if (typeof window !== 'undefined') {
-    window.addEventListener('pointerdown', handleOutsidePointerDown, true);
-    window.addEventListener('keydown', handleKeyDown, true);
-    window.addEventListener('resize', updatePopoverPosition);
-    window.addEventListener('scroll', updatePopoverPosition, true);
+  isMounted.value = true;
+  if (globalThis.window) {
+    globalThis.window.addEventListener('pointerdown', handleOutsidePointerDown, true);
+    globalThis.window.addEventListener('keydown', handleKeyDown, true);
+    globalThis.window.addEventListener('resize', onDateViewportChange, { passive: true });
+    globalThis.window.addEventListener('scroll', onDateViewportChange, { capture: true, passive: true });
   }
 });
 
 onUnmounted(() => {
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
-    window.removeEventListener('keydown', handleKeyDown, true);
-    window.removeEventListener('resize', updatePopoverPosition);
-    window.removeEventListener('scroll', updatePopoverPosition, true);
+  datePositionScheduler.cancel();
+  if (globalThis.window) {
+    globalThis.window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
+    globalThis.window.removeEventListener('keydown', handleKeyDown, true);
+    globalThis.window.removeEventListener('resize', onDateViewportChange);
+    globalThis.window.removeEventListener('scroll', onDateViewportChange, { capture: true });
   }
 });
 </script>
@@ -409,7 +400,7 @@ onUnmounted(() => {
       </span>
     </button>
 
-    <Teleport :to="teleportTarget">
+    <Teleport v-if="isMounted" :to="teleportTarget">
       <div
         v-if="isOpen"
         ref="popoverRef"
