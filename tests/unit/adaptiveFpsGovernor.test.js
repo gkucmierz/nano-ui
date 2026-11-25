@@ -1,8 +1,11 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_LAG_DETECTOR_THRESHOLD_MS,
   createAdaptiveFpsGovernor,
   resolveHardwareQualitySeed,
+  evaluateSmoothnessSamples,
+  probeDeviceSmoothness,
 } from '../../src/utils/adaptiveFpsGovernor.js';
 
 describe('Adaptive 60-FPS Particle & FX Quality Governor (ADAPTIVE-60FPS-01)', () => {
@@ -79,5 +82,62 @@ describe('Adaptive 60-FPS Particle & FX Quality Governor (ADAPTIVE-60FPS-01)', (
     }
     assert.ok(gov.getScale() > heldScale, 'Expected cautious additive recovery on sustained headroom');
     assert.ok(gov.scaleDpr(2.0, 2.0, 1.0) >= 1.0);
+  });
+
+  test('evaluateSmoothnessSamples & probeDeviceSmoothness gate optional ambient FX on clean 60 FPS without event-loop stalls', async () => {
+    assert.equal(DEFAULT_LAG_DETECTOR_THRESHOLD_MS, 17.67);
+
+    // Clean 60Hz stream (16.5..17.0ms) -> passes
+    const smoothDeltas = Array.from({ length: 60 }, (_, i) => 16.5 + (i % 3) * 0.2);
+    const ok = evaluateSmoothnessSamples(smoothDeltas);
+    assert.equal(ok.clean60fps, true);
+    assert.equal(ok.reason, 'ok');
+    assert.ok(ok.fpsEstimate >= 58);
+
+    // Single severe event-loop block (48ms > 35ms) -> rejects immediately
+    const stalled = [...smoothDeltas.slice(0, 30), 48.2, ...smoothDeltas.slice(31)];
+    const badStall = evaluateSmoothnessSamples(stalled);
+    assert.equal(badStall.clean60fps, false);
+    assert.equal(badStall.reason, 'event-loop-stall');
+    assert.equal(badStall.severeStalls, 1);
+
+    // Reduced-motion short-circuits at 0ms without invoking rAF
+    let rafCalls = 0;
+    const reducedVerdict = await probeDeviceSmoothness({
+      env: {
+        navigator: { hardwareConcurrency: 12, deviceMemory: 16 },
+        matchMedia: () => ({ matches: true }),
+        requestAnimationFrame: () => {
+          rafCalls += 1;
+        },
+      },
+    });
+    assert.equal(reducedVerdict.clean60fps, false);
+    assert.equal(reducedVerdict.reason, 'reduced-motion');
+    assert.equal(rafCalls, 0);
+
+    // Clean 60Hz simulated rAF passes and caches verdict in sessionStorage
+    const store = new Map();
+    const mockStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, v),
+    };
+    let t = 1000;
+    const probeEnv = {
+      navigator: { hardwareConcurrency: 8, deviceMemory: 8 },
+      matchMedia: () => ({ matches: false }),
+      sessionStorage: mockStorage,
+      requestAnimationFrame: (cb) => {
+        t += 16.6;
+        queueMicrotask(() => cb(t));
+      },
+    };
+    const first = await probeDeviceSmoothness({ sampleFrames: 30, env: probeEnv });
+    assert.equal(first.clean60fps, true);
+    assert.equal(first.cached, false);
+
+    const cached = await probeDeviceSmoothness({ sampleFrames: 30, env: probeEnv });
+    assert.equal(cached.clean60fps, true);
+    assert.equal(cached.cached, true);
   });
 });

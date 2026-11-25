@@ -1,9 +1,22 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
+  DEFAULT_FLOATING_EDGE_MARGIN_PX,
+  MODAL_FLOATING_EDGE_MARGIN_PX,
+  DEFAULT_FLOATING_REFRESH_MS,
   computeSelectDropdownLayout,
+  computeFloatingPopoverLayout,
+  computeTooltipViewportPlacement,
+  resolveFloatingMountAnchor,
+  createFloatingPositionScheduler,
   findSafeSelectMount,
 } from '../../src/utils/selectPositioning.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const COMP_DIR = path.resolve(__dirname, '../../src/components');
 
 describe('NanoSelect Smart Positioning (Options 2 + 3)', () => {
   test('computeSelectDropdownLayout selects "bottom" when plenty of screen space exists below', () => {
@@ -133,5 +146,268 @@ describe('NanoSelect Smart Positioning (Options 2 + 3)', () => {
       globalThis.window = origWindow;
       globalThis.document = origDocument;
     }
+  });
+
+  test('resolveFloatingMountAnchor & computeFloatingPopoverLayout never double-count scrollY when positioned reference is document.documentElement', () => {
+    const origWindow = globalThis.window;
+    const origDocument = globalThis.document;
+
+    try {
+      const scrollY = 420;
+      const scrollX = 40;
+      const fakeDocEl = {
+        nodeType: 1,
+        scrollTop: scrollY,
+        scrollLeft: scrollX,
+        clientTop: 0,
+        clientLeft: 0,
+        getBoundingClientRect: () => ({ top: -scrollY, left: -scrollX, right: 1280 - scrollX, bottom: 2000 - scrollY }),
+      };
+      const fakeBody = {
+        nodeType: 1,
+        parentNode: fakeDocEl,
+      };
+      const pageWrap = {
+        nodeType: 1,
+        parentNode: fakeBody,
+        hasAttribute: () => false,
+        classList: { contains: () => false },
+        _style: { position: 'static', overflow: 'visible', overflowY: 'visible', overflowX: 'visible' },
+        getBoundingClientRect: () => ({ top: -scrollY, left: -scrollX, right: 1280 - scrollX, bottom: 2000 - scrollY, width: 1280, height: 2000 }),
+      };
+      const clippingCard = {
+        nodeType: 1,
+        parentNode: pageWrap,
+        hasAttribute: () => false,
+        classList: { contains: () => false },
+        scrollTop: 0,
+        scrollHeight: 220,
+        _style: { position: 'static', overflow: 'hidden', overflowY: 'hidden', overflowX: 'hidden' },
+        getBoundingClientRect: () => ({ top: 160, bottom: 380, left: 820, right: 1180, width: 360, height: 220 }),
+      };
+      const triggerEl = {
+        nodeType: 1,
+        parentNode: clippingCard,
+        getBoundingClientRect: () => ({ top: 200, bottom: 236, left: 960, right: 1150, width: 190, height: 36 }),
+      };
+
+      globalThis.document = { body: fakeBody, documentElement: fakeDocEl };
+      globalThis.window = {
+        innerWidth: 1280,
+        innerHeight: 800,
+        getComputedStyle: (el) => el._style || { position: 'static', overflow: 'visible', overflowY: 'visible', overflowX: 'visible' },
+      };
+
+      // Anchor must treat documentElement scrollTop as 0 because getBoundingClientRect().top is already -scrollY
+      const anchor = resolveFloatingMountAnchor(pageWrap, null, { fixedFallback: true });
+      assert.equal(anchor.useAncestorMount, true);
+      assert.equal(anchor.refEl, fakeDocEl);
+      assert.equal(anchor.mountRect.top, -scrollY);
+      assert.equal(anchor.mountScrollTop, 0);
+      assert.equal(anchor.mountScrollLeft, 0);
+
+      // Popover placed below trigger (screenTop = 236 + 6 = 242) -> document top MUST be 242 + 420 = 662 (NOT 662 + 420 = 1082!)
+      const layout = computeFloatingPopoverLayout({
+        triggerEl,
+        desiredHeight: 368,
+        actualHeight: 346,
+        panelWidth: 348,
+        gap: 6,
+        edgeMargin: DEFAULT_FLOATING_EDGE_MARGIN_PX,
+        fixedFallback: true,
+      });
+
+      assert.equal(layout.positionMode, 'absolute');
+      assert.equal(layout.placement, 'bottom');
+      assert.equal(layout.horizontalAlign, 'end');
+      assert.equal(layout.top, 236 + 6 + scrollY);
+      // Right-edge flip: trigger.left (960) + 348 = 1308 > 1272 -> align right edge flush with trigger.right (1150)
+      // screenLeft = 1150 - 348 = 802; localLeft = 802 - (-40) = 842
+      assert.equal(layout.left, 802 + scrollX);
+      assert.equal(layout.panelWidth, 348);
+
+      // Fixed fallback when no clipping ancestor is escaped
+      const fixedAnchor = resolveFloatingMountAnchor(null, null, { fixedFallback: true });
+      assert.equal(fixedAnchor.positionMode, 'fixed');
+      assert.deepEqual(fixedAnchor.mountRect, { top: 0, left: 0 });
+    } finally {
+      globalThis.window = origWindow;
+      globalThis.document = origDocument;
+    }
+  });
+
+  test('createFloatingPositionScheduler paces updates at 17ms (~60fps) with leading + trailing flush and cancel()', () => {
+    assert.equal(DEFAULT_FLOATING_REFRESH_MS, 17);
+    assert.equal(DEFAULT_FLOATING_EDGE_MARGIN_PX, 8);
+    assert.equal(MODAL_FLOATING_EDGE_MARGIN_PX, 0);
+
+    let now = 100;
+    let nextId = 1;
+    const timers = new Map();
+    const calls = [];
+
+    const scheduler = createFloatingPositionScheduler(
+      (val) => calls.push({ val, at: now }),
+      {
+        minIntervalMs: DEFAULT_FLOATING_REFRESH_MS,
+        nowFn: () => now,
+        setTimer: (cb, ms) => {
+          const id = nextId++;
+          timers.set(id, { cb, ms });
+          return id;
+        },
+        clearTimer: (id) => timers.delete(id),
+      }
+    );
+
+    // First call fires immediately (leading edge)
+    scheduler.schedule('a');
+    assert.deepEqual(calls, [{ val: 'a', at: 100 }]);
+    assert.equal(timers.size, 0);
+
+    // Burst calls within 17ms coalesce into a single trailing timer with latest payload
+    now = 105;
+    scheduler.schedule('b');
+    now = 110;
+    scheduler.schedule('c');
+    assert.equal(calls.length, 1);
+    assert.equal(timers.size, 1);
+    const [[, pending]] = Array.from(timers.entries());
+    assert.equal(pending.ms, 12); // ceil(17 - 5)
+
+    // Trailing timer fires with latest argument ('c')
+    now = 117;
+    const [[firstId]] = Array.from(timers.entries());
+    timers.delete(firstId);
+    pending.cb();
+    assert.deepEqual(calls, [
+      { val: 'a', at: 100 },
+      { val: 'c', at: 117 },
+    ]);
+
+    // Scheduling then cancelling suppresses trailing call
+    now = 120;
+    scheduler.schedule('d');
+    assert.equal(timers.size, 1);
+    scheduler.cancel();
+    assert.equal(timers.size, 0);
+  });
+
+  test('computeTooltipViewportPlacement enforces 8px 1-unit margin, flips cleanly on top overflow, and clamps arrowX', () => {
+    // Near top-left corner: flips below trigger and clamps left to 8px
+    const topLeft = computeTooltipViewportPlacement({
+      targetRect: { top: 4, bottom: 32, left: 6, width: 32, height: 28 },
+      tooltipWidth: 200,
+      tooltipHeight: 34,
+      viewportWidth: 1024,
+      viewportHeight: 768,
+      gap: 10,
+      edgeMargin: DEFAULT_FLOATING_EDGE_MARGIN_PX,
+      arrowSafeInset: 16,
+    });
+    assert.equal(topLeft.isBottom, true);
+    assert.equal(topLeft.x, 8);
+    assert.equal(topLeft.y, 42); // 32 + 10
+    assert.equal(topLeft.edgeMargin, 8);
+    assert.ok(topLeft.arrowX >= -84 && topLeft.arrowX <= 84);
+
+    // Near right edge: clamps to viewportWidth - tooltipWidth - 8
+    const farRight = computeTooltipViewportPlacement({
+      targetRect: { top: 300, bottom: 336, left: 990, width: 28, height: 36 },
+      tooltipWidth: 180,
+      tooltipHeight: 32,
+      viewportWidth: 1024,
+      viewportHeight: 768,
+    });
+    assert.equal(farRight.isBottom, false);
+    assert.equal(farRight.x, 1024 - 180 - 8);
+    assert.equal(farRight.y, 300 - 32 - 10);
+  });
+
+  test('all Nano UI floating overlays consume unified selectPositioning helpers and 17ms scheduler', () => {
+    const oklchSrc = fs.readFileSync(path.join(COMP_DIR, 'NanoColorPickerOklch.vue'), 'utf8');
+    const dateSrc = fs.readFileSync(path.join(COMP_DIR, 'NanoDatePicker.vue'), 'utf8');
+    const selectSrc = fs.readFileSync(path.join(COMP_DIR, 'NanoSelect.vue'), 'utf8');
+    const tooltipSrc = fs.readFileSync(path.join(COMP_DIR, 'GlobalTooltip.vue'), 'utf8');
+    const langSrc = fs.readFileSync(path.join(COMP_DIR, 'NanoLangPicker.vue'), 'utf8');
+    const modalSrc = fs.readFileSync(path.join(COMP_DIR, 'NanoModal.vue'), 'utf8');
+
+    assert.match(oklchSrc, /computeFloatingPopoverLayout/);
+    assert.match(oklchSrc, /createFloatingPositionScheduler/);
+    assert.match(dateSrc, /computeFloatingPopoverLayout/);
+    assert.match(dateSrc, /createFloatingPositionScheduler/);
+    assert.match(selectSrc, /resolveFloatingMountAnchor/);
+    assert.match(selectSrc, /createFloatingPositionScheduler/);
+    assert.match(tooltipSrc, /computeTooltipViewportPlacement/);
+    assert.match(tooltipSrc, /createFloatingPositionScheduler/);
+    assert.match(langSrc, /createFloatingPositionScheduler/);
+    assert.match(modalSrc, /MODAL_FLOATING_EDGE_MARGIN_PX/);
+    assert.match(modalSrc, /createFloatingPositionScheduler/);
+    assert.match(selectSrc, /actualDropdownWidth/);
+    assert.match(selectSrc, /horizontalAlign/);
+  });
+
+  test('computeSelectDropdownLayout flips to horizontalAlign="end" (snapped flush to trigger.right) when wider dropdown overflows right viewport edge', () => {
+    // Reproduces right-aligned <NanoSelect> trigger (w=260px at x=[900..1160] inside 1200px viewport)
+    // whose actual rendered option list expands to 344px:
+    // Left-aligned would extend to 900 + 344 = 1244 > 1192 (clipped off-screen!).
+    // Must flip to horizontalAlign='end' with right edge snapped flush to trigger.right (1160):
+    // screenLeft = 1160 - 344 = 816, localLeft relative to trigger = 816 - 900 = -84px.
+    const layout = computeSelectDropdownLayout({
+      triggerRect: { top: 220, bottom: 256, left: 900, right: 1160, width: 260, height: 36 },
+      screenRect: { top: 0, bottom: 800, left: 0, right: 1200 },
+      searchable: true,
+      optionsCount: 8,
+      actualDropdownWidth: 344,
+      edgeMargin: 8,
+    });
+
+    assert.equal(layout.horizontalAlign, 'end');
+    assert.equal(layout.panelWidth, 344);
+    assert.equal(layout.left, -84);
+    assert.equal(900 + layout.left + layout.panelWidth, 1160, 'Dropdown right edge must align flush with trigger.right');
+    assert.ok(900 + layout.left >= 8, 'Dropdown left edge must stay within safe left margin');
+  });
+
+  test('computeSelectDropdownLayout stays horizontalAlign="start" when full actualDropdownWidth fits inside safeScreen.right', () => {
+    const layout = computeSelectDropdownLayout({
+      triggerRect: { top: 120, bottom: 156, left: 40, right: 300, width: 260, height: 36 },
+      screenRect: { top: 0, bottom: 800, left: 0, right: 1200 },
+      searchable: true,
+      optionsCount: 8,
+      actualDropdownWidth: 344,
+      edgeMargin: 8,
+    });
+
+    assert.equal(layout.horizontalAlign, 'start');
+    assert.equal(layout.left, 0);
+    assert.equal(layout.panelWidth, 344);
+  });
+
+  test('computeSelectDropdownLayout clamps strictly inside safeScreen on both right-overhanging trigger and narrow mobile viewports', () => {
+    // Trigger itself overhangs past safeScreen.right (1210 > 1192): clamp right edge to 1192 (edgeMargin=8)
+    const overhang = computeSelectDropdownLayout({
+      triggerRect: { top: 120, bottom: 156, left: 970, right: 1210, width: 240, height: 36 },
+      screenRect: { top: 0, bottom: 800, left: 0, right: 1200 },
+      mountRect: { top: 0, left: 0 },
+      actualDropdownWidth: 340,
+      edgeMargin: 8,
+    });
+    assert.equal(overhang.horizontalAlign, 'end');
+    assert.equal(overhang.left, 1200 - 8 - 340);
+    assert.equal(overhang.left + overhang.panelWidth, 1192);
+
+    // Narrow mobile screen (360px wide, margin 8 -> screenWidth = 344px): never overflows left or right
+    const mobile = computeSelectDropdownLayout({
+      triggerRect: { top: 120, bottom: 156, left: 90, right: 350, width: 260, height: 36 },
+      screenRect: { top: 0, bottom: 740, left: 0, right: 360 },
+      mountRect: { top: 0, left: 0 },
+      actualDropdownWidth: 360,
+      edgeMargin: 8,
+    });
+    assert.equal(mobile.horizontalAlign, 'end');
+    assert.equal(mobile.left, 8);
+    assert.equal(mobile.panelWidth, 344);
+    assert.equal(mobile.left + mobile.panelWidth, 352);
   });
 });

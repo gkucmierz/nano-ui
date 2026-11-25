@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initTheme, syncDocumentColorSchemeFromDom, syncThemeWithHostDark } from '../../src/theme.js';
+import {
+  initTheme,
+  autoSyncHostThemeOnBoot,
+  syncDocumentColorSchemeFromDom,
+  syncThemeWithHostDark,
+} from '../../src/theme.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '../..');
@@ -97,6 +102,32 @@ describe('Color-Scheme & Light-Mode Checkbox Parity (COLOR-SCHEME-SYNC-01)', () 
     } finally {
       globalThis.document = prevDoc;
       globalThis.window = prevWin;
+    }
+  });
+
+  test('autoSyncHostThemeOnBoot respects host explicit <html class="dark"> even if localStorage has stale theme="light" and never sticks preload', () => {
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    const prevLS = globalThis.localStorage;
+    try {
+      const mock = createMockDom({ attrTheme: null, classes: ['dark'], prefersDark: false });
+      globalThis.window = mock.window;
+      globalThis.document = mock.document;
+      globalThis.localStorage = {
+        getItem: (k) => (k === 'theme' || k === 'nano-ui-theme' ? 'light' : null),
+        setItem: () => {},
+        removeItem: () => {},
+      };
+
+      const resolved = autoSyncHostThemeOnBoot();
+      assert.equal(resolved, 'dark');
+      assert.equal(mock.documentElement.getAttribute('data-theme'), null);
+      assert.equal(mock.style.colorScheme, 'dark');
+      assert.equal(mock.documentElement.classList.contains('preload'), false);
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      globalThis.localStorage = prevLS;
     }
   });
 

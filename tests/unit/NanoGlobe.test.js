@@ -344,4 +344,19 @@ describe('NanoGlobe Component & WORLD_COUNTRIES_LITE Dataset', () => {
     assert.ok(Array.isArray(ribbon.worldRings) && ribbon.worldRings[0].length >= 20)
     assert.equal(ribbon.smoothBezier, true)
   })
+
+  it('clips zoomed SVG strictly inside its own viewport (overflow: hidden) and scales atmosphere inside sphere layers', () => {
+    const src = readFileSync(resolve(ROOT, 'src/components/NanoGlobe.vue'), 'utf8')
+    assert.match(
+      src,
+      /\.nano-globe-svg\s*\{[\s\S]*?overflow:\s*hidden;/,
+      'NanoGlobe .nano-globe-svg must clip zoomed sphere via overflow: hidden (never overflow: visible)'
+    )
+    const layersIdx = src.indexOf('class="nano-globe-sphere-layers"')
+    const atmoIdx = src.indexOf('class="nano-globe-atmosphere-gradient"')
+    assert.ok(
+      layersIdx !== -1 && atmoIdx > layersIdx,
+      'Atmosphere halo must reside inside .nano-globe-sphere-layers so it scales in lockstep with globeZoom'
+    )
+  })
 })

@@ -155,9 +155,12 @@ test('extractSvgIntrinsicDimensions and normalizeSvgPreviewMarkup rescue viewBox
 
 test('NanoDatePicker and SelectDoc follow portal layout & light-mode simulator token contracts', () => {
   const dpSource = fs.readFileSync(path.join(ROOT_DIR, 'src/components/NanoDatePicker.vue'), 'utf8');
-  assert.match(dpSource, /const\s*\{\s*mountEl,\s*viewportEl\s*\}\s*=\s*findSafeSelectMount/);
-  assert.match(dpSource, /screenRect/);
-  assert.match(dpSource, /actualDropdownHeight/);
+  const posSource = fs.readFileSync(path.join(ROOT_DIR, 'src/utils/selectPositioning.js'), 'utf8');
+  assert.match(dpSource, /computeFloatingPopoverLayout/);
+  assert.match(dpSource, /actualHeight:/);
+  assert.match(posSource, /const\s*\{\s*mountEl,\s*viewportEl,\s*escapedScrollers\s*\}\s*=\s*findSafeSelectMount/);
+  assert.match(posSource, /screenRect/);
+  assert.match(posSource, /actualDropdownHeight/);
 
   const colorsCss = fs.readFileSync(path.join(ROOT_DIR, 'src/assets/colors.css'), 'utf8');
   const selectDoc = fs.readFileSync(path.join(ROOT_DIR, 'src/playground/docs/SelectDoc.vue'), 'utf8');

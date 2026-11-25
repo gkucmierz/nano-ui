@@ -97,8 +97,29 @@ describe('Nano UI Playground & i18n Parity', () => {
     searchQuery.value = 'NuPinInput'
     assert.ok(matchedIdSet.value.has('/docs/masked-input'), 'Searching "NuPinInput" should match /docs/masked-input')
 
+    // Directive search: 'orbi' and 'aureola' -> /docs/orbit-border
+    searchQuery.value = 'orbi'
+    assert.ok(matchedIdSet.value.has('/docs/orbit-border'), 'Searching "orbi" should match /docs/orbit-border')
+    searchQuery.value = 'aureola'
+    assert.ok(matchedIdSet.value.has('/docs/orbit-border'), 'Searching "aureola" should match /docs/orbit-border')
+
     clearSearch()
     assert.equal(searchQuery.value, '')
     assert.equal(matchedItems.value.length, PLAYGROUND_NAV_ITEMS.length)
+  })
+
+  test('every PLAYGROUND_NAV_ITEMS route has a sidebar router-link in App.vue and route in router/index.js', () => {
+    const appSrc = fs.readFileSync(path.join(rootDir, 'src/playground/App.vue'), 'utf8')
+    const routerSrc = fs.readFileSync(path.join(rootDir, 'src/playground/router/index.js'), 'utf8')
+    for (const item of PLAYGROUND_NAV_ITEMS) {
+      assert.ok(
+        appSrc.includes(`to="${item.to}"`),
+        `Sidebar in App.vue is missing <router-link to="${item.to}">`
+      )
+      assert.ok(
+        routerSrc.includes(`'${item.to}'`) || routerSrc.includes(`"${item.to}"`),
+        `Router in router/index.js is missing route "${item.to}"`
+      )
+    }
   })
 })

@@ -72,6 +72,8 @@ describe('GlobalTooltip unified C¹ speech-bubble geometry & NanoMap zero-flicke
     assert.ok(vueSrc.includes('computeTightTooltipWidth'));
     assert.ok(vueSrc.includes('global-tooltip-bubble-svg'));
     assert.ok(vueSrc.includes('global-tooltip-glass'));
+    assert.match(vueSrc, /global-tooltip-glass[\s\S]*?position:\s*'absolute'/);
+    assert.match(vueSrc, /global-tooltip-bubble-svg[\s\S]*?position:\s*'absolute'/);
     assert.ok(!vueSrc.includes('.global-tooltip::after'), 'Legacy ::after seam square must be removed');
     assert.ok(!/\btypeof\b/.test(vueSrc), 'GlobalTooltip.vue must not use raw type operator');
 

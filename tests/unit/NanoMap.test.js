@@ -194,8 +194,8 @@ describe('NanoMap & map-engine utilities', () => {
     assert.deepEqual(normalized[1].rings[0][0], [50.292, 19.085]);
   });
 
-  test('BUILTIN_ICONS should expose map, compass-rose, locate-fixed, plus, minus and layers icons', () => {
-    for (const iconName of ['map', 'compass', 'compass-rose', 'locate-fixed', 'plus', 'minus', 'layers']) {
+  test('BUILTIN_ICONS should expose map, compass, locate-fixed, plus, minus and layers icons', () => {
+    for (const iconName of ['map', 'compass', 'locate-fixed', 'plus', 'minus', 'layers']) {
       assert.ok(BUILTIN_ICONS[iconName], `Icon "${iconName}" should be registered in BUILTIN_ICONS`);
     }
   });

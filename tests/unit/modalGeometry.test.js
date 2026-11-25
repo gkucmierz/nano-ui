@@ -114,6 +114,22 @@ describe('NanoModal Per-Feature Geometry Persistence & Split-Screen Clamping', (
     assert.ok(offscreen.height <= 784);
   });
 
+  it('allows flush docking to screen edges by default (edgeMargin = 0) while honoring explicit non-zero margins', () => {
+    const flushModal = clampModalGeometryBox(
+      { x: 0, y: 0, width: 600, height: 400 },
+      { viewportWidth: 1280, viewportHeight: 800 }
+    );
+    assert.equal(flushModal.x, 0);
+    assert.equal(flushModal.y, 0);
+
+    const insetModal = clampModalGeometryBox(
+      { x: 0, y: 0, width: 600, height: 400 },
+      { viewportWidth: 1280, viewportHeight: 800, edgeMargin: 8 }
+    );
+    assert.equal(insetModal.x, 8);
+    assert.equal(insetModal.y, 8);
+  });
+
   it('wires reactive effectiveStorageKey watcher, featureTitleSlug fallback, real browser Window/HTMLDocument host checks, and zero raw typeof in NanoModal.vue', async () => {
     const { is } = await import('../../src/utils/type.js');
     const browserWindowLike = {

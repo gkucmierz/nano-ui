@@ -174,5 +174,6 @@ test('v1.8.41 governance invariants: THEME-INSTANT-01, NanoModal size presets, N
 
   const primitivesCss = fs.readFileSync(path.join(ROOT, 'src/assets/primitives.css'), 'utf8');
   assert.match(primitivesCss, /--nano-tri-bg/);
-  assert.match(primitivesCss, /background-clip:\s*padding-box,\s*border-box\s*!important/);
+  assert.match(primitivesCss, /\.nano-tri-border-card\.is-selected:not\(\.is-hover-active\)::before/);
+  assert.match(primitivesCss, /mask-composite:\s*exclude/);
 });
