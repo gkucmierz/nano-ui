@@ -46,12 +46,17 @@ const prerender = async () => {
     for (const url of allPaths) {
       const is404 = url === '/404';
       const targetUrl = is404 ? '/non-existent-page' : url;
-      const { appHtml, meta } = await render(targetUrl);
+      const { appHtml, teleports, meta } = await render(targetUrl);
 
       let html = template;
 
       // Inject server-rendered HTML into #app
       html = html.replace(/<div\s+id="app">\s*<\/div>/, `<div id="app">${appHtml}</div>`);
+
+      // Inject any SSR body teleports before </body> so Vue hydration never collides with #app
+      if (teleports?.body) {
+        html = html.replace(/<\/body>/i, `${teleports.body}\n  </body>`);
+      }
 
       // Inject SEO Title
       if (meta.title) {
