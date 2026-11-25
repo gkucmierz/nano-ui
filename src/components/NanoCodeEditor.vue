@@ -20,7 +20,7 @@ import {
   compileNsdPreview,
   extractEmbeddedNsdSnippets,
 } from '../utils/nsd-preview.js';
-import { NANOSOUND_COMPLETIONS, GLSL_COMPLETIONS, BLENDER_COMPLETIONS, GLB_COMPLETIONS } from '../parsers/index.js';
+import { NANOSOUND_COMPLETIONS, GLSL_COMPLETIONS, BLENDER_COMPLETIONS, GLB_COMPLETIONS, LOGO_COMPLETIONS } from '../parsers/index.js';
 import { tooltipDirective as vTooltip } from '../directives/tooltip.js';
 import {
   getScopedStorageController,
@@ -977,6 +977,15 @@ const GLB_LANG_IDS = new Set([
   'gltf-binary',
 ]);
 
+const LOGO_LANG_IDS = new Set([
+  'logo',
+  'logomocja',
+  'imagine-logo',
+  'lgo',
+  'lgm',
+  'ucblogo',
+]);
+
 const effectiveCompletions = computed(() => {
   if (Array.isArray(props.completions)) return props.completions;
   if (resolvedLang.value === 'nanosound' || resolvedLang.value === 'nsd' || resolvedLang.value === 'sound') {
@@ -990,6 +999,9 @@ const effectiveCompletions = computed(() => {
   }
   if (GLB_LANG_IDS.has(resolvedLang.value)) {
     return GLB_COMPLETIONS;
+  }
+  if (LOGO_LANG_IDS.has(resolvedLang.value)) {
+    return LOGO_COMPLETIONS;
   }
   return [];
 });
