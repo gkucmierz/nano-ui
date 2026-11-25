@@ -4,8 +4,10 @@ import NanoIcon from './NanoIcon.vue';
 import { currentLang } from '../locales.js';
 import {
   findSafeSelectMount,
+  resolveFloatingMountAnchor,
   computeSelectDropdownLayout,
-  getPositionedReferenceEl,
+  createFloatingPositionScheduler,
+  DEFAULT_FLOATING_EDGE_MARGIN_PX,
 } from '../utils/selectPositioning.js';
 import { playNanoUiSound } from '../utils/sound-controller.js';
 
@@ -342,34 +344,22 @@ function updateDropdownPosition(measureActual = false) {
   mountTarget.value = mountEl || null;
 
   const triggerRect = rootRef.value.getBoundingClientRect();
-  const screenRect = viewportEl
-    ? viewportEl.getBoundingClientRect()
-    : {
-        top: 0,
-        left: 0,
-        right: window.innerWidth || 1024,
-        bottom: window.innerHeight || 768,
-      };
-
-  let mountRect = null;
-  let mountScrollLeft = 0;
-  let mountScrollTop = 0;
-
-  if (mountEl) {
-    const refEl = getPositionedReferenceEl(mountEl) || mountEl;
-    const rawRefRect = refEl.getBoundingClientRect();
-    mountRect = {
-      top: rawRefRect.top + (refEl.clientTop || 0),
-      left: rawRefRect.left + (refEl.clientLeft || 0),
-    };
-    const isDocRoot = hasDomDocument() && refEl === document.documentElement;
-    mountScrollLeft = isDocRoot ? 0 : (refEl.scrollLeft || 0);
-    mountScrollTop = isDocRoot ? 0 : (refEl.scrollTop || 0);
-  }
+  const anchor = resolveFloatingMountAnchor(mountEl, viewportEl, { fixedFallback: false });
 
   const actualDropdownHeight =
     measureActual && dropdownRef.value && dropdownRef.value.offsetHeight > 0
       ? dropdownRef.value.offsetHeight
+      : null;
+
+  const actualDropdownWidth =
+    measureActual && dropdownRef.value
+      ? Math.max(
+          dropdownRef.value.offsetWidth || 0,
+          dropdownRef.value.scrollWidth || 0,
+          optionsListRef.value && optionsListRef.value.scrollWidth > 0
+            ? optionsListRef.value.scrollWidth + 2
+            : 0
+        ) || null
       : null;
 
   const actualChromeHeight =
@@ -388,18 +378,19 @@ function updateDropdownPosition(measureActual = false) {
 
   const layout = computeSelectDropdownLayout({
     triggerRect,
-    screenRect,
-    mountRect,
-    mountScrollLeft,
-    mountScrollTop,
+    screenRect: anchor.screenRect,
+    mountRect: anchor.mountRect,
+    mountScrollLeft: anchor.mountScrollLeft,
+    mountScrollTop: anchor.mountScrollTop,
     searchable: props.searchable,
     optionsCount: Math.max(1, filteredOptions.value.length),
     maxDropdownHeight: props.maxDropdownHeight,
     autoHeight: props.autoHeight && (props.maxDropdownHeight === 'auto' || !props.maxDropdownHeight),
     actualDropdownHeight,
+    actualDropdownWidth,
     actualChromeHeight,
     optionsScrollHeight,
-    edgeMargin: props.viewportMargin,
+    edgeMargin: props.viewportMargin ?? DEFAULT_FLOATING_EDGE_MARGIN_PX,
   });
 
   dropdownLayout.value = {
@@ -420,12 +411,18 @@ const dropdownInlineStyle = computed(() => {
   };
 });
 
+const positionScheduler = createFloatingPositionScheduler(() => {
+  if (isOpen.value) {
+    updateDropdownPosition(true);
+  }
+});
+
 function onWindowScrollOrResize(e) {
   if (!isOpen.value) return;
   if (e && e.type === 'scroll' && dropdownRef.value && dropdownRef.value.contains(e.target)) {
     return;
   }
-  updateDropdownPosition(true);
+  positionScheduler.schedule();
 }
 
 function attachViewportListeners() {
@@ -435,6 +432,7 @@ function attachViewportListeners() {
 }
 
 function detachViewportListeners() {
+  positionScheduler.cancel();
   if (!hasDomWindow()) return;
   window.removeEventListener('scroll', onWindowScrollOrResize, { capture: true });
   window.removeEventListener('resize', onWindowScrollOrResize);
@@ -599,7 +597,10 @@ function onDocumentMouseDown(e) {
   }
 }
 
+const isMounted = ref(false);
+
 onMounted(() => {
+  isMounted.value = true;
   if (hasDomDocument()) {
     document.addEventListener('mousedown', onDocumentMouseDown);
   }
@@ -730,8 +731,8 @@ defineExpose({
       </div>
     </div>
 
-    <!-- Dropdown Popover (Smart Ancestor Mount + 4-Mode Viewport Clamp) -->
-    <Teleport :to="mountTarget || 'body'" :disabled="!mountTarget">
+    <!-- Dropdown Popover (Smart Ancestor Mount + 4-Mode Viewport Clamp, SSR-hydration-safe via isMounted) -->
+    <Teleport v-if="isMounted" :to="mountTarget || 'body'" :disabled="!mountTarget">
       <transition name="nano-select-pop">
         <div
           v-if="isOpen"
@@ -741,12 +742,14 @@ defineExpose({
             `is-color-${color}`,
             `is-placement-${dropdownLayout.placement}`,
             {
+              'is-align-end': dropdownLayout.horizontalAlign === 'end',
               'theme-light': theme === 'light',
               'theme-dark': theme === 'dark',
               'is-teleported': Boolean(mountTarget),
             },
           ]"
           :data-placement="dropdownLayout.placement"
+          :data-horizontal-align="dropdownLayout.horizontalAlign || 'start'"
           :data-color="color"
           :style="dropdownInlineStyle"
           role="listbox"
