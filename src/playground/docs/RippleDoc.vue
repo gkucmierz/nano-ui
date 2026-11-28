@@ -610,7 +610,22 @@ const opts = resolveRippleOptions({
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  min-height: 34px;
+  min-height: 36px;
+}
+
+.ctrl-picker-row .ctrl-label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .ctrl-picker-row {
+    flex-wrap: wrap;
+  }
+
+  .ctrl-picker-row .ctrl-label {
+    white-space: normal;
+  }
 }
 
 .ctrl-toggle-row {
