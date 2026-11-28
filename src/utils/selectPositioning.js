@@ -15,20 +15,39 @@ export const DEFAULT_FLOATING_REFRESH_MS = 17;
 
 const CLIPPING_OVERFLOW_RE = /(auto|scroll|hidden|clip)/i;
 const HARD_CLIP_RE = /(hidden|clip)/i;
+const CONTAINING_BLOCK_CONTAIN_RE = /\b(layout|paint|strict|content)\b/i;
+const CONTAINING_BLOCK_WILL_CHANGE_RE = /\b(transform|perspective|filter|backdrop-filter)\b/i;
+
+const isContainingBlockStyle = (style) => {
+  if (!style) return false;
+  if (style.position && style.position !== 'static') return true;
+  if (style.transform && style.transform !== 'none') return true;
+  if (style.perspective && style.perspective !== 'none') return true;
+  if (style.filter && style.filter !== 'none') return true;
+  if (style.backdropFilter && style.backdropFilter !== 'none') return true;
+  if (style.contain && CONTAINING_BLOCK_CONTAIN_RE.test(style.contain)) return true;
+  if (style.willChange && CONTAINING_BLOCK_WILL_CHANGE_RE.test(style.willChange)) return true;
+  return false;
+};
 
 /**
- * Finds the nearest ancestor with non-static CSS positioning (the actual CSS containing block
- * for `position: absolute` children inside `mountEl`).
+ * Finds the nearest ancestor that establishes a CSS containing block (non-static positioning,
+ * transform/perspective/filter/backdrop-filter, or layout/paint containment) for `position: absolute`
+ * children inside `mountEl`, including `document.body` when positioned/transformed.
  */
 export const getPositionedReferenceEl = (mountEl) => {
   if (!mountEl || !globalThis.window || !globalThis.document) {
     return null;
   }
+  const getStyle = isCallable(window.getComputedStyle) ? window.getComputedStyle : null;
   let curr = mountEl;
-  while (curr && curr !== document.body && curr !== document.documentElement && curr.nodeType === 1) {
-    const style = isCallable(window.getComputedStyle) ? window.getComputedStyle(curr) : null;
-    if (style && style.position && style.position !== 'static') {
+  while (curr && curr !== document.documentElement && curr.nodeType === 1) {
+    const style = getStyle ? getStyle(curr) : null;
+    if (isContainingBlockStyle(style)) {
       return curr;
+    }
+    if (curr === document.body) {
+      break;
     }
     curr = curr.parentNode;
   }
@@ -40,8 +59,9 @@ export const getPositionedReferenceEl = (mountEl) => {
  * escaped ancestor (`position: absolute`) or directly in the viewport (`position: fixed` or
  * trigger-relative `position: absolute`).
  *
- * Critically guards `refEl === document.documentElement`: because `documentElement.getBoundingClientRect()`
- * already includes `-window.scrollY / -window.scrollX`, adding `refEl.scrollTop / refEl.scrollLeft`
+ * Critically guards `refEl === document.documentElement` (and quirks-mode `scrollingElement === body`):
+ * because the scrolling document root's `getBoundingClientRect()` already includes
+ * `-window.scrollY / -window.scrollX`, adding `refEl.scrollTop / refEl.scrollLeft`
  * would double-count scroll offsets and push floating panels downward by `+1x scrollY`.
  */
 export const resolveFloatingMountAnchor = (
@@ -79,7 +99,11 @@ export const resolveFloatingMountAnchor = (
       top: rawRefRect.top + (refEl.clientTop || 0),
       left: rawRefRect.left + (refEl.clientLeft || 0),
     };
-    const isDocRoot = Boolean(doc && refEl === doc.documentElement);
+    const isDocRoot = Boolean(
+      doc &&
+      (refEl === doc.documentElement ||
+        (refEl === doc.body && doc.scrollingElement === doc.body))
+    );
     mountScrollLeft = isDocRoot ? 0 : (refEl.scrollLeft || 0);
     mountScrollTop = isDocRoot ? 0 : (refEl.scrollTop || 0);
   }
@@ -94,6 +118,57 @@ export const resolveFloatingMountAnchor = (
     mountScrollLeft,
     mountScrollTop,
   };
+};
+
+/**
+ * Observes trigger, parent-row, and floating panel size mutations via `ResizeObserver`
+ * so open popovers stay rigidly anchored when dynamic content (e.g. OKLCH <-> HEX format
+ * switches, label wrapping, or panel height changes) shifts the trigger's geometry.
+ */
+export const createFloatingAnchorObserver = (
+  onChange,
+  { ResizeObserverCtor = globalThis.ResizeObserver } = {}
+) => {
+  let observer = null;
+
+  const disconnect = () => {
+    if (observer && isCallable(observer.disconnect)) {
+      observer.disconnect();
+    }
+    observer = null;
+  };
+
+  const observe = (elements = []) => {
+    disconnect();
+    if (!isCallable(ResizeObserverCtor) || !isCallable(onChange)) {
+      return false;
+    }
+    const uniqueTargets = [];
+    const seen = new Set();
+    for (const el of Array.isArray(elements) ? elements : [elements]) {
+      if (el && el.nodeType === 1 && !seen.has(el)) {
+        seen.add(el);
+        uniqueTargets.push(el);
+      }
+    }
+    if (uniqueTargets.length === 0) {
+      return false;
+    }
+    let skipInitialBurst = true;
+    observer = new ResizeObserverCtor(() => {
+      if (skipInitialBurst) {
+        skipInitialBurst = false;
+        return;
+      }
+      onChange();
+    });
+    for (const target of uniqueTargets) {
+      observer.observe(target);
+    }
+    return true;
+  };
+
+  return { observe, disconnect };
 };
 
 /**
