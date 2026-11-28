@@ -50,6 +50,7 @@ const props = defineProps({
   visible: { type: Boolean, default: undefined },
   modelValue: { type: Boolean, default: undefined },
   show: { type: Boolean, default: undefined },
+  open: { type: Boolean, default: undefined },
   title: { type: String, default: '' },
   size: { type: String, default: undefined },
   width: { type: [String, Number], default: undefined },
@@ -92,12 +93,13 @@ const resolvedTeleportTarget = computed(
   () => props.teleportTo || activeFullscreenHost.value || 'body'
 );
 
-const emit = defineEmits(['close', 'ok', 'cancel', 'update:modelValue', 'update:visible', 'update:show', 'geometry-change']);
+const emit = defineEmits(['close', 'ok', 'cancel', 'update:modelValue', 'update:visible', 'update:show', 'update:open', 'geometry-change']);
 
 const isVisible = computed(() => {
   if (props.modelValue !== undefined) return props.modelValue;
   if (props.visible !== undefined) return props.visible;
   if (props.show !== undefined) return props.show;
+  if (props.open !== undefined) return props.open;
   return false;
 });
 
@@ -593,12 +595,14 @@ const closeModal = () => {
   emit('update:modelValue', false);
   emit('update:visible', false);
   emit('update:show', false);
+  emit('update:open', false);
   emit('close');
 };
 const openModal = () => {
   emit('update:modelValue', true);
   emit('update:visible', true);
   emit('update:show', true);
+  emit('update:open', true);
 };
 const resetGeometry = () => {
   posX.value = null;
