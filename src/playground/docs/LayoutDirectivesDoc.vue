@@ -16,17 +16,33 @@ import { createDocTabs } from '../docSnippets.js';
 const activeKeyZone = ref('cshr');
 
 // 1. v-fit-text & naturalSearch demo
-const fitContainerWidth = ref(340);
+const fitStageTrackRef = ref(null);
+const fitMaxWidth = ref(840);
+const fitContainerWidth = ref(520);
 const fitSampleText = ref('E = mc² · ∮ B·dl = μ₀I · Φ = (1+√5)/2 ≈ 1.6180339887');
 const actualFittedFontPx = ref(null);
 const computedMonoFontSize = () =>
   actualFittedFontPx.value ??
   computeMonospaceFittedFontSize(fitSampleText.value, {
     maxWidth: Math.max(24, fitContainerWidth.value - 38),
-    maxFontSize: 24,
+    maxFontSize: 36,
     minFontSize: 0.5,
     step: 0.05,
   });
+
+let fitTrackObserver = null;
+function syncFitMaxWidth() {
+  const track = fitStageTrackRef.value;
+  if (!track) return;
+  const available = Math.max(240, Math.floor(track.clientWidth));
+  if (available !== fitMaxWidth.value) {
+    const wasAtMax = fitContainerWidth.value >= fitMaxWidth.value;
+    fitMaxWidth.value = available;
+    if (wasAtMax || fitContainerWidth.value > available) {
+      fitContainerWidth.value = available;
+    }
+  }
+}
 
 // 2. v-scroll-persist & scrollElementToBoundedCenter demo
 const BOUNDED_PRESET_INDICES = [1, 4, 7, 10, 14, 18];
@@ -116,6 +132,11 @@ function handleArrowStep(delta) {
 
 let offKeyBindings = null;
 onMounted(() => {
+  syncFitMaxWidth();
+  if (globalThis.ResizeObserver && fitStageTrackRef.value) {
+    fitTrackObserver = new ResizeObserver(() => syncFitMaxWidth());
+    fitTrackObserver.observe(fitStageTrackRef.value);
+  }
   const keys = getGlobalKeyController();
   offKeyBindings = keys.bindAll(
     {
@@ -129,6 +150,10 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (fitTrackObserver) {
+    fitTrackObserver.disconnect();
+    fitTrackObserver = null;
+  }
   if (typeof offKeyBindings === 'function') {
     offKeyBindings();
     offKeyBindings = null;
@@ -298,8 +323,8 @@ const codeTabs = createDocTabs({
         <NanoSlider
           v-model="fitContainerWidth"
           :min="180"
-          :max="640"
-          :step="10"
+          :max="fitMaxWidth"
+          :step="1"
           size="sm"
           aria-label="Szerokość kontenera v-fit-text"
         />
@@ -313,21 +338,26 @@ const codeTabs = createDocTabs({
           placeholder="Wpisz dowolny wzór lub długi tytuł..."
         />
 
-        <div
-          class="fit-stage-box"
-          :style="{ width: `${fitContainerWidth}px`, maxWidth: '100%' }"
-        >
-          <NanoFitText
-            tag="div"
-            :min-size="0.5"
-            :max-size="24"
-            :step="0.05"
-            mode="single-line"
-            class="fit-stage-text"
-            @fit="(px) => (actualFittedFontPx = px)"
+        <div ref="fitStageTrackRef" class="fit-stage-track">
+          <div
+            class="fit-stage-box"
+            :style="{
+              width: fitContainerWidth >= fitMaxWidth ? '100%' : `${fitContainerWidth}px`,
+              maxWidth: '100%',
+            }"
           >
-            {{ fitSampleText }}
-          </NanoFitText>
+            <NanoFitText
+              tag="div"
+              :min-size="0.5"
+              :max-size="36"
+              :step="0.05"
+              mode="single-line"
+              class="fit-stage-text"
+              @fit="(px) => (actualFittedFontPx = px)"
+            >
+              {{ fitSampleText }}
+            </NanoFitText>
+          </div>
         </div>
       </div>
 
@@ -580,6 +610,10 @@ const codeTabs = createDocTabs({
   background: var(--nano-bg-muted);
   color: var(--nano-text-main);
   font-size: 0.86rem;
+}
+
+.fit-stage-track {
+  width: 100%;
 }
 
 .fit-stage-box {
