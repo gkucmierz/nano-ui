@@ -3,6 +3,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { currentLang } from '../locales.js';
 import {
   computeFloatingPopoverLayout,
+  createFloatingAnchorObserver,
   createFloatingPositionScheduler,
   DEFAULT_FLOATING_EDGE_MARGIN_PX,
 } from '../utils/selectPositioning.js';
@@ -222,6 +223,8 @@ const onDateViewportChange = () => {
   }
 };
 
+const dateAnchorObserver = createFloatingAnchorObserver(onDateViewportChange);
+
 const focusDayAt = (idx) => {
   const cells = calendarCells.value;
   if (!cells.length) return;
@@ -265,9 +268,15 @@ const openPopover = async () => {
     activeIdx >= 0 ? activeIdx : todayIdx >= 0 ? todayIdx : Math.max(0, firstCurrentIdx);
   updatePopoverPosition();
   focusDayAt(focusedDayIndex.value);
+  dateAnchorObserver.observe([
+    triggerRef.value,
+    triggerRef.value?.parentElement,
+    popoverRef.value,
+  ]);
 };
 
 const closePopover = () => {
+  dateAnchorObserver.disconnect();
   isOpen.value = false;
 };
 
@@ -343,6 +352,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  dateAnchorObserver.disconnect();
   datePositionScheduler.cancel();
   if (globalThis.window) {
     globalThis.window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
