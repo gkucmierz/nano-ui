@@ -10,6 +10,7 @@ import {
   DEFAULT_FLOATING_EDGE_MARGIN_PX,
 } from '../utils/selectPositioning.js';
 import { playNanoUiSound } from '../utils/sound-controller.js';
+import { is } from '../utils/type.js';
 
 const normalizeSearchText = (str) => {
   if (!str) return '';
@@ -191,6 +192,18 @@ const props = defineProps({
     validator: (v) => v === 'auto' || v === 'light' || v === 'dark',
   },
   /**
+   * Optional controlled search query (`v-model:search`) and search persistence flag.
+   * When `persistSearch` is true, closing/reopening the dropdown preserves the typed filter text.
+   */
+  search: {
+    type: String,
+    default: undefined,
+  },
+  persistSearch: {
+    type: Boolean,
+    default: false,
+  },
+  /**
    * Optional per-component `.nsd` sound override (`true | false | presetNameOrDsl | object`)
    */
   sound: {
@@ -199,13 +212,22 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(['update:modelValue', 'change', 'open', 'close', 'search', 'clear']);
+const emit = defineEmits(['update:modelValue', 'update:search', 'change', 'open', 'close', 'search', 'clear']);
 
 const autoSelectId = `nano-select-${useId()}`;
 const resolvedSearchId = computed(() => `${props.id || autoSelectId}-search`);
 
 const isOpen = ref(false);
-const filterText = ref('');
+const filterText = ref(is(props.search, 'string') ? props.search : '');
+
+watch(
+  () => props.search,
+  (nextVal) => {
+    if (is(nextVal, 'string') && nextVal !== filterText.value) {
+      filterText.value = nextVal;
+    }
+  }
+);
 const focusedIndex = ref(0);
 const rootRef = ref(null);
 const dropdownRef = ref(null);
@@ -441,7 +463,10 @@ function detachViewportListeners() {
 function openDropdown() {
   if (props.disabled) return;
   isOpen.value = true;
-  filterText.value = '';
+  if (!props.persistSearch) {
+    filterText.value = '';
+    emit('update:search', '');
+  }
   const firstSelectedIdx = filteredOptions.value.findIndex((o) => isOptionSelected(o.value) && !o.disabled);
   const firstEnabledIdx = filteredOptions.value.findIndex((o) => !o.disabled);
   focusedIndex.value = firstSelectedIdx >= 0 ? firstSelectedIdx : Math.max(0, firstEnabledIdx);
@@ -459,7 +484,10 @@ function openDropdown() {
 function closeDropdown() {
   if (!isOpen.value) return;
   isOpen.value = false;
-  filterText.value = '';
+  if (!props.persistSearch) {
+    filterText.value = '';
+    emit('update:search', '');
+  }
   detachViewportListeners();
   emit('close');
 }
@@ -568,6 +596,7 @@ function onKeydown(e) {
 function onSearchInput() {
   const firstEnabled = filteredOptions.value.findIndex((o) => !o.disabled);
   focusedIndex.value = Math.max(0, firstEnabled);
+  emit('update:search', filterText.value);
   emit('search', filterText.value);
   nextTick(() => {
     updateDropdownPosition(true);
