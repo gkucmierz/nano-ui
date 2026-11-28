@@ -397,6 +397,7 @@ const langScrollScheduler = createFloatingPositionScheduler(() => {
 
 const onLangWindowResize = () => langResizeScheduler.schedule();
 const onLangWindowScroll = () => langScrollScheduler.schedule();
+let themeObserver = null;
 
 onMounted(() => {
   isMounted.value = true;
@@ -408,12 +409,31 @@ onMounted(() => {
   }
   if (hasDomDocument()) {
     document.addEventListener('pointerdown', onDocumentPointerDown);
+    if (globalThis.MutationObserver && document.documentElement) {
+      themeObserver = new MutationObserver(() => {
+        syncDocumentThemeState();
+      });
+      themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme', 'class'],
+      });
+      if (document.body) {
+        themeObserver.observe(document.body, {
+          attributes: true,
+          attributeFilter: ['data-theme', 'class'],
+        });
+      }
+    }
   }
 });
 
 onUnmounted(() => {
   langResizeScheduler.cancel();
   langScrollScheduler.cancel();
+  if (themeObserver) {
+    themeObserver.disconnect();
+    themeObserver = null;
+  }
   if (hasDomWindow()) {
     window.removeEventListener('resize', onLangWindowResize);
     window.removeEventListener('scroll', onLangWindowScroll, { capture: true });
@@ -581,9 +601,9 @@ defineExpose({
   box-sizing: border-box;
   line-height: 1;
   border-radius: 9px;
-  border: 1px solid var(--border, rgba(148, 163, 184, 0.22));
-  background: var(--bg-elevated, rgba(30, 41, 59, 0.65));
-  color: var(--text-main, #f1f5f9);
+  border: 1px solid var(--nano-border-card, rgba(148, 163, 184, 0.24));
+  background: var(--nano-bg-muted, rgba(30, 41, 59, 0.72));
+  color: var(--nano-text-main, #f1f5f9);
   font-family: inherit;
   font-size: 0.78rem;
   font-weight: 600;
@@ -599,26 +619,26 @@ defineExpose({
 }
 
 .nano-lang-picker.is-light .nano-lang-trigger {
-  background: var(--bg-elevated, #f8fafc);
-  border-color: var(--border, rgba(15, 23, 42, 0.16));
-  color: var(--text-main, #0f172a);
+  background: var(--nano-bg-card, #ffffff);
+  border-color: var(--nano-border-card, rgba(15, 23, 42, 0.16));
+  color: var(--nano-text-main, #0f172a);
 }
 
 /* Stationary :hover obeying CSS-HOVER-01 (zero translateY / scale flicker) */
 .nano-lang-trigger:hover:not(:disabled),
 .nano-lang-trigger:focus-visible {
-  border-color: var(--accent, #38bdf8);
+  border-color: var(--nano-status-info, #38bdf8);
   background: rgba(56, 189, 248, 0.13);
 }
 
 .nano-lang-picker.is-light .nano-lang-trigger:hover:not(:disabled),
 .nano-lang-picker.is-light .nano-lang-trigger:focus-visible {
-  border-color: var(--accent, #0284c7);
+  border-color: var(--nano-preset-primary, #0284c7);
   background: rgba(2, 132, 199, 0.09);
 }
 
 .nano-lang-trigger.active {
-  border-color: var(--accent, #38bdf8);
+  border-color: var(--nano-status-info, #38bdf8);
   background: rgba(56, 189, 248, 0.18);
   color: #38bdf8;
 }
@@ -632,6 +652,7 @@ defineExpose({
 .nano-lang-code {
   font-weight: 700;
   letter-spacing: 0.03em;
+  color: inherit;
 }
 
 .nano-lang-chevron {
@@ -657,7 +678,7 @@ defineExpose({
   line-height: 1;
   background: rgba(15, 23, 42, 0.52);
   border: 1px solid rgba(148, 163, 184, 0.24);
-  color: var(--text-muted, #94a3b8);
+  color: var(--nano-text-muted, #94a3b8);
 }
 
 .nano-lang-picker.is-light .nano-lang-kbd {

@@ -115,11 +115,12 @@ const lang = ref('pl');`,
 .doc-header h1 {
   margin: 0 0 8px;
   font-size: 1.55rem;
+  color: var(--nano-text-main);
 }
 
 .doc-lead {
   margin: 0;
-  color: var(--text-muted, #94a3b8);
+  color: var(--nano-text-muted);
   line-height: 1.55;
 }
 
@@ -127,6 +128,11 @@ const lang = ref('pl');`,
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.doc-section h2 {
+  margin: 0;
+  color: var(--nano-text-main);
 }
 
 .demo-cards-grid {
@@ -141,19 +147,21 @@ const lang = ref('pl');`,
   gap: 10px;
   padding: 16px;
   border-radius: 12px;
-  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
-  background: var(--bg-elevated, rgba(15, 23, 42, 0.55));
+  border: 1px solid var(--nano-border-card);
+  background: var(--nano-bg-muted);
+  color: var(--nano-text-main);
 }
 
 .demo-card h3 {
   margin: 0;
   font-size: 0.95rem;
+  color: var(--nano-text-main);
 }
 
 .demo-card p {
   margin: 0;
   font-size: 0.82rem;
-  color: var(--text-muted, #94a3b8);
+  color: var(--nano-text-muted);
   line-height: 1.45;
 }
 
@@ -171,8 +179,9 @@ const lang = ref('pl');`,
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   padding: 4px 8px;
   border-radius: 6px;
-  background: rgba(56, 189, 248, 0.14);
-  color: #38bdf8;
+  background: var(--nano-status-info-bg);
+  border: 1px solid var(--nano-status-info-border);
+  color: var(--nano-status-info-text);
 }
 
 .flags-catalog-grid {
@@ -187,18 +196,21 @@ const lang = ref('pl');`,
   gap: 8px;
   padding: 8px 10px;
   border-radius: 9px;
-  border: 1px solid var(--border, rgba(148, 163, 184, 0.18));
-  background: var(--bg-elevated, rgba(15, 23, 42, 0.45));
+  border: 1px solid var(--nano-border-card);
+  background: var(--nano-bg-muted);
+  color: var(--nano-text-main);
 }
 
 .flag-code {
   font-size: 0.72rem;
   font-weight: 800;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--nano-text-main);
 }
 
 .flag-native {
   font-size: 0.8rem;
+  color: var(--nano-text-secondary);
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
