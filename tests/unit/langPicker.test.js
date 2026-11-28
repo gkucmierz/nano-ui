@@ -322,4 +322,36 @@ describe('NanoLangPicker & navigateGrid — Desktop 2D Matrix + Mobile Vertical 
     tooltipDirective.unmounted(triggerEl);
     hideTooltip();
   });
+
+  it('reactively propagates Light/Dark theme mutations via MutationObserver and uses canonical --nano-* tokens in NanoLangPicker & LangPickerDoc', () => {
+    const pickerSrc = fs.readFileSync(
+      path.join(rootDir, 'src/components/NanoLangPicker.vue'),
+      'utf8'
+    );
+    const docSrc = fs.readFileSync(
+      path.join(rootDir, 'src/playground/docs/LangPickerDoc.vue'),
+      'utf8'
+    );
+    assert.ok(
+      pickerSrc.includes('new MutationObserver(') && pickerSrc.includes("attributeFilter: ['data-theme', 'class']"),
+      'NanoLangPicker.vue must observe document data-theme/class mutations so toggling theme live updates Bilingual Direct Toggle too'
+    );
+    assert.ok(
+      pickerSrc.includes('themeObserver.disconnect()'),
+      'NanoLangPicker.vue must disconnect its MutationObserver on unmount'
+    );
+    assert.equal(
+      /var\(--(?:bg-elevated|text-main|text-muted|border)\b/.test(pickerSrc),
+      false,
+      'NanoLangPicker.vue must use canonical --nano-* tokens instead of undefined legacy vars'
+    );
+    assert.equal(
+      /var\(--(?:bg-elevated|text-main|text-muted|border)\b/.test(docSrc),
+      false,
+      'LangPickerDoc.vue must use canonical --nano-* tokens so Light Mode never falls back to dark rgba fills'
+    );
+    assert.ok(docSrc.includes('var(--nano-bg-muted)'), 'LangPickerDoc.vue must use --nano-bg-muted');
+    assert.ok(docSrc.includes('var(--nano-text-main)'), 'LangPickerDoc.vue must use --nano-text-main');
+    assert.ok(docSrc.includes('var(--nano-status-info-text)'), 'LangPickerDoc.vue must use --nano-status-info-text');
+  });
 });
