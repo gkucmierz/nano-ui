@@ -14,6 +14,7 @@ import {
 import { clamp, normalizeAngle } from '../utils/math.js';
 import {
   computeFloatingPopoverLayout,
+  createFloatingAnchorObserver,
   createFloatingPositionScheduler,
   DEFAULT_FLOATING_EDGE_MARGIN_PX,
 } from '../utils/selectPositioning.js';
@@ -350,6 +351,7 @@ const updatePopoverPosition = ({ forceResolveMount = false } = {}) => {
   });
   if (!layout) return;
 
+  const prevTarget = teleportTarget.value;
   teleportTarget.value = layout.teleportTarget;
   popoverStyle.value = {
     position: layout.positionMode,
@@ -358,6 +360,11 @@ const updatePopoverPosition = ({ forceResolveMount = false } = {}) => {
     width: `${layout.panelWidth}px`,
     zIndex: 10055,
   };
+  if (isOpen.value && prevTarget !== layout.teleportTarget) {
+    nextTick(() => {
+      scheduleWheelRender();
+    });
+  }
 };
 
 const popoverPositionScheduler = createFloatingPositionScheduler(() => {
@@ -372,6 +379,8 @@ const onPopoverViewportChange = () => {
   }
 };
 
+const popoverAnchorObserver = createFloatingAnchorObserver(onPopoverViewportChange);
+
 const openPopover = async () => {
   if (props.disabled || !isPopoverMode.value) return;
   updatePopoverPosition({ forceResolveMount: true });
@@ -379,6 +388,11 @@ const openPopover = async () => {
   await nextTick();
   updatePopoverPosition();
   renderPolarWheelCanvas();
+  popoverAnchorObserver.observe([
+    triggerRef.value,
+    triggerRef.value?.parentElement,
+    popoverPanelRef.value,
+  ]);
 };
 
 const stopDiscDrag = (pointerId = undefined) => {
@@ -397,6 +411,7 @@ const stopDiscDrag = (pointerId = undefined) => {
 };
 
 const closePopover = () => {
+  popoverAnchorObserver.disconnect();
   stopDiscDrag();
   isOpen.value = false;
 };
@@ -449,9 +464,17 @@ watch(() => [lightness.value, props.maxChroma], () => {
 
 watch(isPopoverMode, async (nextPopover) => {
   if (!nextPopover) {
+    popoverAnchorObserver.disconnect();
     isOpen.value = false;
     await nextTick();
     renderPolarWheelCanvas();
+  }
+});
+
+watch(() => [activeFormat.value, formattedValue.value], async () => {
+  if (isPopoverMode.value && isOpen.value) {
+    await nextTick();
+    updatePopoverPosition();
   }
 });
 
@@ -619,6 +642,7 @@ const copyValue = async () => {
 };
 
 onUnmounted(() => {
+  popoverAnchorObserver.disconnect();
   popoverPositionScheduler.cancel();
   stopDiscDrag();
   if (copyTimer) {
