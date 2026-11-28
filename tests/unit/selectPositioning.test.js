@@ -11,8 +11,10 @@ import {
   computeFloatingPopoverLayout,
   computeTooltipViewportPlacement,
   resolveFloatingMountAnchor,
+  createFloatingAnchorObserver,
   createFloatingPositionScheduler,
   findSafeSelectMount,
+  getPositionedReferenceEl,
 } from '../../src/utils/selectPositioning.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -409,5 +411,105 @@ describe('NanoSelect Smart Positioning (Options 2 + 3)', () => {
     assert.equal(mobile.left, 8);
     assert.equal(mobile.panelWidth, 344);
     assert.equal(mobile.left + mobile.panelWidth, 352);
+  });
+
+  test('getPositionedReferenceEl detects transformed/filtered containing blocks and positioned document.body while guarding scrollingElement body', () => {
+    const origWindow = globalThis.window;
+    const origDocument = globalThis.document;
+
+    try {
+      const fakeDocEl = { nodeType: 1, scrollTop: 0, scrollLeft: 0 };
+      const fakeBody = {
+        nodeType: 1,
+        parentNode: fakeDocEl,
+        scrollTop: 260,
+        scrollLeft: 0,
+        clientTop: 0,
+        clientLeft: 0,
+        _style: { position: 'relative' },
+        getBoundingClientRect: () => ({ top: -260, left: 0 }),
+      };
+      const staticMain = {
+        nodeType: 1,
+        parentNode: fakeBody,
+        _style: { position: 'static', transform: 'none' },
+      };
+      const transformedSection = {
+        nodeType: 1,
+        parentNode: staticMain,
+        _style: { position: 'static', transform: 'translateY(0px)' },
+      };
+
+      globalThis.document = { body: fakeBody, documentElement: fakeDocEl, scrollingElement: fakeBody };
+      globalThis.window = {
+        innerWidth: 1440,
+        innerHeight: 900,
+        getComputedStyle: (el) => el._style || { position: 'static' },
+      };
+
+      // Transformed static ancestor establishes CSS containing block
+      assert.equal(getPositionedReferenceEl(transformedSection), transformedSection);
+      // Positioned body is detected instead of skipped
+      assert.equal(getPositionedReferenceEl(staticMain), fakeBody);
+      // When body IS document.scrollingElement, resolveFloatingMountAnchor must NOT double-count body.scrollTop
+      const bodyAnchor = resolveFloatingMountAnchor(staticMain, null, { fixedFallback: true });
+      assert.equal(bodyAnchor.refEl, fakeBody);
+      assert.equal(bodyAnchor.mountRect.top, -260);
+      assert.equal(bodyAnchor.mountScrollTop, 0);
+    } finally {
+      globalThis.window = origWindow;
+      globalThis.document = origDocument;
+    }
+  });
+
+  test('createFloatingAnchorObserver deduplicates targets, skips initial burst, forwards subsequent resizes, and disconnects cleanly', () => {
+    const observed = [];
+    let disconnected = 0;
+    let triggerResize = null;
+
+    class MockResizeObserver {
+      constructor(cb) {
+        triggerResize = cb;
+      }
+      observe(el) {
+        observed.push(el);
+      }
+      disconnect() {
+        disconnected += 1;
+      }
+    }
+
+    let changeCount = 0;
+    const anchorObs = createFloatingAnchorObserver(() => {
+      changeCount += 1;
+    }, { ResizeObserverCtor: MockResizeObserver });
+
+    const elA = { nodeType: 1 };
+    const elB = { nodeType: 1 };
+    assert.equal(anchorObs.observe([elA, elA, null, undefined, elB]), true);
+    assert.equal(observed.length, 2);
+
+    // Initial ResizeObserver mount burst is skipped; subsequent reflows trigger reposition
+    triggerResize();
+    assert.equal(changeCount, 0);
+    triggerResize();
+    assert.equal(changeCount, 1);
+
+    anchorObs.disconnect();
+    assert.equal(disconnected, 1);
+  });
+
+  test('NanoColorPickerOklch and NanoDatePicker wire createFloatingAnchorObserver and reposition on format/value reflow', () => {
+    const colorPickerSrc = fs.readFileSync(path.join(COMP_DIR, 'NanoColorPickerOklch.vue'), 'utf8');
+    const datePickerSrc = fs.readFileSync(path.join(COMP_DIR, 'NanoDatePicker.vue'), 'utf8');
+
+    assert.match(colorPickerSrc, /createFloatingAnchorObserver/);
+    assert.match(colorPickerSrc, /popoverAnchorObserver\.observe\(/);
+    assert.match(colorPickerSrc, /popoverAnchorObserver\.disconnect\(/);
+    assert.match(colorPickerSrc, /watch\(\(\) => \[activeFormat\.value, formattedValue\.value\]/);
+
+    assert.match(datePickerSrc, /createFloatingAnchorObserver/);
+    assert.match(datePickerSrc, /dateAnchorObserver\.observe\(/);
+    assert.match(datePickerSrc, /dateAnchorObserver\.disconnect\(/);
   });
 });
