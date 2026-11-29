@@ -1,8 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeInlineDiffRanges,
   detectLangFromPath,
   detectMediaTypeFromPath,
+  injectInlineDiffMarks,
   normalizeFileStatus,
   middleTruncatePath,
   parseUnifiedDiff,
@@ -196,5 +198,50 @@ describe('Nano UI — Git Diff & File List Utilities', () => {
     assert.equal(res.lines[4].type, 'add');
     assert.equal(res.lines[4].newNumber, 12);
     assert.ok(res.splitRows.length >= 4);
+    assert.ok(res.lines[2].html.includes('<mark class="nce-inline-del">10</mark>'));
+    assert.ok(res.lines[3].html.includes('<mark class="nce-inline-add">100</mark>'));
+  });
+
+  it('highlights exact inline word-level diffs in Markdown with Polish diacritics & HTML entities', () => {
+    const oldLine = '> – Ależ dziś piździ jak w kieleckiem! Wybiegłem z domu w lekkiej marynarce.';
+    const newLine = '> – Ależ dziś dmucha mrozem jak w kieleckiem! Wybiegłem z domu w lekkiej marynarce.';
+    const { delRanges, addRanges } = computeInlineDiffRanges(oldLine, newLine);
+    assert.equal(delRanges.length, 1);
+    assert.equal(oldLine.slice(delRanges[0].start, delRanges[0].end), 'piździ');
+    assert.equal(addRanges.length, 1);
+    assert.equal(newLine.slice(addRanges[0].start, addRanges[0].end), 'dmucha mrozem');
+
+    const patch = [
+      '@@ -11,3 +11,3 @@',
+      ' > **Przykład z życia:**',
+      `-${oldLine}`,
+      `+${newLine}`,
+    ].join('\n');
+
+    const parsed = parseUnifiedDiff(patch, 'markdown');
+    const delRow = parsed.lines.find((l) => l.type === 'del');
+    const addRow = parsed.lines.find((l) => l.type === 'add');
+    assert.ok(delRow.html.includes('<mark class="nce-inline-del">piździ</mark>'));
+    assert.ok(addRow.html.includes('<mark class="nce-inline-add">dmucha mrozem</mark>'));
+    assert.ok(!delRow.html.includes('<mark class="nce-inline-del">&gt;'));
+
+    const pairRow = parsed.splitRows.find((r) => r.left?.type === 'del' && r.right?.type === 'add');
+    assert.equal(pairRow.left.html, delRow.html);
+    assert.equal(pairRow.right.html, addRow.html);
+
+    // Unrelated completely rewritten lines should not receive noisy full-line marks
+    const unrelated = computeInlineDiffRanges('const alpha = 1;', 'return fetchData(url);');
+    assert.deepEqual(unrelated, { delRanges: [], addRanges: [] });
+
+    // Preserves tag nesting cleanly when an inline range spans across syntax highlight tags
+    const marked = injectInlineDiffMarks(
+      '<span class="k">const</span> <span class="v">foo</span> = 1;',
+      [{ start: 0, end: 9 }],
+      'nce-inline-del'
+    );
+    assert.equal(
+      marked,
+      '<span class="k"><mark class="nce-inline-del">const</mark></span><mark class="nce-inline-del"> </mark><span class="v"><mark class="nce-inline-del">foo</mark></span> = 1;'
+    );
   });
 });
