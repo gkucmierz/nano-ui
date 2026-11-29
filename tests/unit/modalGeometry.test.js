@@ -148,10 +148,39 @@ describe('NanoModal Per-Feature Geometry Persistence & Split-Screen Clamping', (
 
     assert.ok(modalSfc.includes('extractFeatureTitleSlug'));
     assert.ok(modalSfc.includes('clampModalGeometryBox'));
+    assert.ok(modalSfc.includes('persistedGeometrySnapshot'));
+    assert.ok(modalSfc.includes('applyClampedDisplayGeometry'));
+    assert.ok(modalSfc.includes("styles.maxWidth = '100vw'"));
+    assert.ok(modalSfc.includes("styles.maxHeight = '100dvh'"));
     assert.ok(modalSfc.includes('watch(effectiveStorageKey'));
     assert.ok(modalSfc.includes('is(globalThis.window, Object)'));
     assert.equal(modalSfc.includes("is(globalThis.window, 'object')"), false);
     assert.equal(modalSfc.includes("is(globalThis.document, 'object')"), false);
     assert.equal(/\btypeof\b/.test(modalSfc), false, 'NanoModal.vue must not use raw typeof');
+  });
+
+  it('keeps saved 4K geometry intact across temporary viewport shrink & re-expansion (non-destructive clamp)', () => {
+    const savedOn4K = { x: 1500, y: 680, width: 960, height: 700 };
+    const frozenOriginal = { ...savedOn4K };
+
+    // 1. Open on smaller 1024x720 browser -> clamped strictly inside viewport without mutating savedOn4K
+    const onLaptop = clampModalGeometryBox(savedOn4K, {
+      viewportWidth: 1024,
+      viewportHeight: 720,
+      minWidth: 320,
+      minHeight: 200,
+    });
+    assert.deepEqual(savedOn4K, frozenOriginal, 'Input geometry object must never be mutated');
+    assert.ok(onLaptop.x >= 0 && onLaptop.x + onLaptop.width <= 1024);
+    assert.ok(onLaptop.y >= 0 && onLaptop.y + onLaptop.height <= 720);
+
+    // 2. Widen browser back to 2560x1440 -> clamping the preserved snapshot restores exact original geometry
+    const backOn4K = clampModalGeometryBox(savedOn4K, {
+      viewportWidth: 2560,
+      viewportHeight: 1440,
+      minWidth: 320,
+      minHeight: 200,
+    });
+    assert.deepEqual(backOn4K, frozenOriginal);
   });
 });
