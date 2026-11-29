@@ -130,6 +130,8 @@ const curWidth = ref(null);
 const curHeight = ref(null);
 const isMaximized = ref(false);
 const restoreSnapshot = ref(null);
+// Raw user-saved geometry from storage (never mutated by viewport clamping; only updated on explicit drag/resize)
+let persistedGeometrySnapshot = null;
 
 const isDragging = ref(false);
 const isResizing = ref(false);
@@ -202,18 +204,19 @@ const computedWindowStyle = computed(() => {
   // Apply explicit width/height if resizing or passed as Number / size preset
   if (curWidth.value !== null) {
     styles.width = `${curWidth.value}px`;
-    styles.maxWidth = 'none';
+    styles.maxWidth = '100vw';
   } else {
     const w = resolvedWidth.value;
-    styles.maxWidth = is(w, 'number') ? `${w}px` : w;
+    styles.maxWidth = is(w, 'number') ? `min(${w}px, 100vw)` : w;
     styles.width = '100%';
   }
 
   if (curHeight.value !== null) {
     styles.height = `${curHeight.value}px`;
-    styles.maxHeight = 'none';
+    styles.maxHeight = '100dvh';
   } else if (props.height !== 'auto') {
     styles.height = is(props.height, 'number') ? `${props.height}px` : props.height;
+    styles.maxHeight = '100dvh';
   }
 
   // Apply position if dragging
@@ -339,17 +342,36 @@ const stopResize = () => {
   persistGeometry();
 };
 
-function clampScalarBox(box) {
-  const vw = (is(globalThis.window, Object) && window.innerWidth) || 1280;
-  const vh = (is(globalThis.window, Object) && window.innerHeight) || 800;
+function clampScalarBox(box, measuredRect = null) {
+  const vw =
+    (is(globalThis.window, Object) && (window.visualViewport?.width || window.innerWidth)) || 1280;
+  const vh =
+    (is(globalThis.window, Object) && (window.visualViewport?.height || window.innerHeight)) || 800;
+  const fallbackW =
+    measuredRect && Number.isFinite(measuredRect.width) && measuredRect.width > 0
+      ? Math.round(measuredRect.width)
+      : resolvedWidth.value;
+  const fallbackH =
+    measuredRect && Number.isFinite(measuredRect.height) && measuredRect.height > 0
+      ? Math.round(measuredRect.height)
+      : props.height;
   return clampModalGeometryBox(box, {
-    viewportWidth: vw,
-    viewportHeight: vh,
+    viewportWidth: Math.round(vw),
+    viewportHeight: Math.round(vh),
     minWidth: props.minWidth,
     minHeight: props.minHeight,
-    fallbackWidth: resolvedWidth.value,
-    fallbackHeight: props.height,
+    fallbackWidth: fallbackW,
+    fallbackHeight: fallbackH,
   });
+}
+
+function applyClampedDisplayGeometry(sourceBox, measuredRect = null) {
+  if (!sourceBox) return;
+  const clamped = clampScalarBox(sourceBox, measuredRect);
+  curWidth.value = clamped.width;
+  curHeight.value = clamped.height;
+  posX.value = clamped.x;
+  posY.value = clamped.y;
 }
 
 function persistGeometry() {
@@ -362,6 +384,7 @@ function persistGeometry() {
     height: curHeight.value !== null ? Math.round(curHeight.value) : null,
     isMaximized: Boolean(isMaximized.value)
   };
+  persistedGeometrySnapshot = { ...payload };
   emit('geometry-change', {
     ...payload,
     mode,
@@ -378,6 +401,7 @@ function restoreGeometry() {
   const key = baseStorageKey.value;
   const mode = resolvedStorageMode.value;
   if (!key || mode === 'none') {
+    persistedGeometrySnapshot = null;
     posX.value = null;
     posY.value = null;
     curWidth.value = null;
@@ -390,6 +414,7 @@ function restoreGeometry() {
     appPrefix: props.appPrefix,
   });
   if (!parsed) {
+    persistedGeometrySnapshot = null;
     posX.value = null;
     posY.value = null;
     curWidth.value = null;
@@ -397,11 +422,8 @@ function restoreGeometry() {
     isMaximized.value = false;
     return;
   }
-  const clamped = clampScalarBox(parsed);
-  curWidth.value = clamped.width;
-  curHeight.value = clamped.height;
-  posX.value = clamped.x;
-  posY.value = clamped.y;
+  persistedGeometrySnapshot = { ...parsed };
+  applyClampedDisplayGeometry(persistedGeometrySnapshot);
   isMaximized.value = Boolean(parsed?.isMaximized && props.resizable);
 }
 
@@ -521,19 +543,17 @@ watch(effectiveStorageKey, (nextKey, prevKey) => {
 
 const modalResizeScheduler = createFloatingPositionScheduler(() => {
   if (!isVisible.value || isMaximized.value) return;
-  if (posX.value === null && posY.value === null && curWidth.value === null && curHeight.value === null) {
-    return;
-  }
-  const clamped = clampScalarBox({
+  const source = persistedGeometrySnapshot || {
     x: posX.value,
     y: posY.value,
     width: curWidth.value,
     height: curHeight.value,
-  });
-  posX.value = clamped.x;
-  posY.value = clamped.y;
-  curWidth.value = clamped.width;
-  curHeight.value = clamped.height;
+  };
+  if (source.x === null && source.y === null && source.width === null && source.height === null) {
+    return;
+  }
+  const rect = modalWindow.value?.getBoundingClientRect?.() || null;
+  applyClampedDisplayGeometry(source, rect);
 });
 
 const onModalWindowResize = () => {
@@ -551,15 +571,23 @@ watch(isVisible, async (newVal, oldVal) => {
     });
   }
   if (newVal) {
-    // Restore saved geometry from localStorage (if storageKey provided) or reset to centered default
+    // Restore saved geometry from localStorage (clamped non-destructively in memory, never overwriting storage)
     restoreGeometry();
 
     lockModalBackgroundScroll(modalScrollLockToken);
     if (is(globalThis.window, Object)) {
       window.addEventListener('keydown', onGlobalKeyDown, { capture: true });
       window.addEventListener('resize', onModalWindowResize, { passive: true });
+      window.visualViewport?.addEventListener?.('resize', onModalWindowResize, { passive: true });
     }
     await nextTick();
+    // Re-clamp against real rendered DOM dimensions (fixes auto-height modals restored from larger screens)
+    if (!isMaximized.value && persistedGeometrySnapshot && modalWindow.value) {
+      applyClampedDisplayGeometry(
+        persistedGeometrySnapshot,
+        modalWindow.value.getBoundingClientRect()
+      );
+    }
     if (props.okVariant === 'danger' && props.showCancel && cancelBtnRef.value) {
       cancelBtnRef.value.focus();
     } else if (modalOverlay.value) {
@@ -571,6 +599,7 @@ watch(isVisible, async (newVal, oldVal) => {
     if (is(globalThis.window, Object)) {
       window.removeEventListener('keydown', onGlobalKeyDown, { capture: true });
       window.removeEventListener('resize', onModalWindowResize);
+      window.visualViewport?.removeEventListener?.('resize', onModalWindowResize);
     }
     stopDrag();
     stopResize();
@@ -586,6 +615,7 @@ onUnmounted(() => {
   if (is(globalThis.window, Object)) {
     window.removeEventListener('keydown', onGlobalKeyDown, { capture: true });
     window.removeEventListener('resize', onModalWindowResize);
+    window.visualViewport?.removeEventListener?.('resize', onModalWindowResize);
   }
   stopDrag();
   stopResize();
@@ -605,6 +635,7 @@ const openModal = () => {
   emit('update:open', true);
 };
 const resetGeometry = () => {
+  persistedGeometrySnapshot = null;
   posX.value = null;
   posY.value = null;
   curWidth.value = null;
