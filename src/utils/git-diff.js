@@ -460,9 +460,225 @@ export const middleTruncatePath = (filePath, maxLength = 34) => {
   };
 };
 
+const INLINE_TOKEN_RE = /\p{L}[\p{L}\p{N}_]*|\p{N}+|\s+|[^\s\p{L}\p{N}]/gu;
+const HTML_ENTITY_RE = /^&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);/;
+
+const tokenizeForInlineDiff = (text) => {
+  const tokens = [];
+  if (!text) return tokens;
+  INLINE_TOKEN_RE.lastIndex = 0;
+  let m;
+  while ((m = INLINE_TOKEN_RE.exec(text)) !== null) {
+    tokens.push({ text: m[0], start: m.index, end: m.index + m[0].length });
+  }
+  return tokens;
+};
+
+const mergeAdjacentRanges = (ranges, sourceText) => {
+  if (ranges.length <= 1) return ranges;
+  const merged = [{ start: ranges[0].start, end: ranges[0].end }];
+  for (let i = 1; i < ranges.length; i++) {
+    const prev = merged[merged.length - 1];
+    const curr = ranges[i];
+    if (curr.start <= prev.end) {
+      prev.end = Math.max(prev.end, curr.end);
+    } else if (curr.start - prev.end <= 2 && /^\s+$/.test(sourceText.slice(prev.end, curr.start))) {
+      // Bridge single-space gaps between consecutively edited words into one clean visual span
+      prev.end = curr.end;
+    } else {
+      merged.push({ start: curr.start, end: curr.end });
+    }
+  }
+  return merged;
+};
+
+/**
+ * Computes exact changed character ranges [start, end) between an old line and a new line
+ * using Unicode word/token prefix-suffix trimming + bounded LCS DP.
+ * Returns empty arrays when the two lines are identical or too dissimilar (<25% shared text)
+ * so unrelated line replacements do not turn into noisy full-line highlights.
+ *
+ * @param {string} oldText
+ * @param {string} newText
+ * @returns {{ delRanges: Array<{ start: number, end: number }>, addRanges: Array<{ start: number, end: number }> }}
+ */
+export const computeInlineDiffRanges = (oldText = '', newText = '') => {
+  if (!isStr(oldText) || !isStr(newText) || oldText === newText) {
+    return { delRanges: [], addRanges: [] };
+  }
+  if (!oldText.length || !newText.length) {
+    return { delRanges: [], addRanges: [] };
+  }
+
+  const a = tokenizeForInlineDiff(oldText);
+  const b = tokenizeForInlineDiff(newText);
+
+  // Fast O(N) common prefix & suffix trim
+  let prefix = 0;
+  const minLen = Math.min(a.length, b.length);
+  while (prefix < minLen && a[prefix].text === b[prefix].text) {
+    prefix++;
+  }
+
+  let suffix = 0;
+  while (
+    suffix < minLen - prefix &&
+    a[a.length - 1 - suffix].text === b[b.length - 1 - suffix].text
+  ) {
+    suffix++;
+  }
+
+  const midA = a.slice(prefix, a.length - suffix);
+  const midB = b.slice(prefix, b.length - suffix);
+
+  let commonChars = 0;
+  for (let i = 0; i < prefix; i++) commonChars += a[i].text.length;
+  for (let i = 0; i < suffix; i++) commonChars += a[a.length - 1 - i].text.length;
+
+  const delRanges = [];
+  const addRanges = [];
+
+  if (midA.length === 0 && midB.length === 0) {
+    return { delRanges: [], addRanges: [] };
+  }
+
+  // Exact token LCS on the differing middle slice (capped at 220 tokens per side for O(1) ms responsiveness)
+  if (midA.length > 0 && midB.length > 0 && midA.length <= 220 && midB.length <= 220) {
+    const m = midA.length;
+    const n = midB.length;
+    const stride = n + 1;
+    const dp = new Uint16Array((m + 1) * stride);
+
+    for (let i = m - 1; i >= 0; i--) {
+      const aTok = midA[i].text;
+      const rowOffset = i * stride;
+      const nextRowOffset = (i + 1) * stride;
+      for (let j = n - 1; j >= 0; j--) {
+        if (aTok === midB[j].text) {
+          dp[rowOffset + j] = dp[nextRowOffset + j + 1] + 1;
+        } else {
+          const down = dp[nextRowOffset + j];
+          const right = dp[rowOffset + j + 1];
+          dp[rowOffset + j] = down >= right ? down : right;
+        }
+      }
+    }
+
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (midA[i].text === midB[j].text) {
+        commonChars += midA[i].text.length;
+        i++;
+        j++;
+      } else if (dp[(i + 1) * stride + j] >= dp[i * stride + j + 1]) {
+        delRanges.push({ start: midA[i].start, end: midA[i].end });
+        i++;
+      } else {
+        addRanges.push({ start: midB[j].start, end: midB[j].end });
+        j++;
+      }
+    }
+    while (i < m) {
+      delRanges.push({ start: midA[i].start, end: midA[i].end });
+      i++;
+    }
+    while (j < n) {
+      addRanges.push({ start: midB[j].start, end: midB[j].end });
+      j++;
+    }
+  } else {
+    if (midA.length > 0) {
+      delRanges.push({ start: midA[0].start, end: midA[midA.length - 1].end });
+    }
+    if (midB.length > 0) {
+      addRanges.push({ start: midB[0].start, end: midB[midB.length - 1].end });
+    }
+  }
+
+  const maxChars = Math.max(oldText.length, newText.length);
+  if (maxChars > 0 && commonChars / maxChars < 0.25) {
+    return { delRanges: [], addRanges: [] };
+  }
+
+  return {
+    delRanges: mergeAdjacentRanges(delRanges, oldText),
+    addRanges: mergeAdjacentRanges(addRanges, newText),
+  };
+};
+
+/**
+ * Injects `<mark class="...">` highlights into already syntax-highlighted HTML at exact
+ * plain-text character offsets without breaking existing HTML tags or HTML entities.
+ *
+ * @param {string} html
+ * @param {Array<{ start: number, end: number }>} ranges
+ * @param {string} className
+ * @returns {string}
+ */
+export const injectInlineDiffMarks = (html = '', ranges = [], className = 'nce-inline-add') => {
+  if (!html || !Array.isArray(ranges) || ranges.length === 0) return html;
+
+  let out = '';
+  let plainIdx = 0;
+  let rIdx = 0;
+  let inMark = false;
+  const openTag = `<mark class="${className}">`;
+  const closeTag = '</mark>';
+
+  let i = 0;
+  const len = html.length;
+  while (i < len) {
+    if (html[i] === '<') {
+      const closeIdx = html.indexOf('>', i);
+      if (closeIdx !== -1) {
+        if (inMark) {
+          out += closeTag;
+          inMark = false;
+        }
+        out += html.slice(i, closeIdx + 1);
+        i = closeIdx + 1;
+        continue;
+      }
+    }
+
+    while (rIdx < ranges.length && plainIdx >= ranges[rIdx].end) {
+      rIdx++;
+    }
+    const shouldMark = rIdx < ranges.length && plainIdx >= ranges[rIdx].start && plainIdx < ranges[rIdx].end;
+
+    if (shouldMark && !inMark) {
+      out += openTag;
+      inMark = true;
+    } else if (!shouldMark && inMark) {
+      out += closeTag;
+      inMark = false;
+    }
+
+    if (html[i] === '&') {
+      const entityMatch = HTML_ENTITY_RE.exec(html.slice(i));
+      if (entityMatch) {
+        out += entityMatch[0];
+        i += entityMatch[0].length;
+        plainIdx++;
+        continue;
+      }
+    }
+
+    out += html[i];
+    i++;
+    plainIdx++;
+  }
+
+  if (inMark) {
+    out += closeTag;
+  }
+  return out;
+};
+
 /**
  * Parses a unified git diff (or raw patch) into line objects for both Unified and Split diff views,
- * with per-line syntax highlighting via highlight.js.
+ * with per-line syntax highlighting via highlight.js and inline word-level diff marks for paired edits.
  *
  * @param {string} rawDiff
  * @param {string} [lang='']
@@ -601,6 +817,15 @@ export const parseUnifiedDiff = (rawDiff = '', lang = '') => {
     for (let k = 0; k < maxLen; k++) {
       const left = dels[k] || null;
       const right = adds[k] || null;
+      if (left && right) {
+        const { delRanges, addRanges } = computeInlineDiffRanges(left.content, right.content);
+        if (delRanges.length > 0) {
+          left.html = injectInlineDiffMarks(left.html, delRanges, 'nce-inline-del');
+        }
+        if (addRanges.length > 0) {
+          right.html = injectInlineDiffMarks(right.html, addRanges, 'nce-inline-add');
+        }
+      }
       splitRows.push({
         id: `${left?.id || 'empty'}_${right?.id || 'empty'}_${k}`,
         type: 'pair',
