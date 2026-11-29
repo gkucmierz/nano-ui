@@ -2292,6 +2292,36 @@ td.is-del.nce-sign-col {
   color: #f87171;
 }
 
+/* Inline word/token-level diff emphasis inside paired changed lines (Unified & Split) */
+.nce-code-col :deep(.nce-inline-del),
+.nce-code-col :deep(.nce-inline-add) {
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.nce-code-col :deep(.nce-inline-del) {
+  background: rgba(239, 68, 68, 0.44);
+  box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.56);
+}
+
+.nce-code-col :deep(.nce-inline-add) {
+  background: rgba(34, 197, 94, 0.38);
+  box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.54);
+}
+
+[data-theme="light"] .nce-code-col :deep(.nce-inline-del) {
+  background: rgba(239, 68, 68, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(220, 38, 38, 0.42);
+}
+
+[data-theme="light"] .nce-code-col :deep(.nce-inline-add) {
+  background: rgba(34, 197, 94, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(22, 163, 74, 0.42);
+}
+
 .nce-diff-row.is-hunk,
 .nce-hunk-cell,
 .nce-hunk-num {
