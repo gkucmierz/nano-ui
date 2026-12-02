@@ -1672,14 +1672,14 @@ defineExpose({
             </div>
 
             <svg class="nce-piano-roll-svg nce-nsd-osc-svg" viewBox="0 0 640 144" preserveAspectRatio="none">
-              <rect x="0" y="0" width="640" height="144" fill="rgba(9, 13, 22, 0.92)" rx="6" />
-              <line x1="0" y1="72" x2="640" y2="72" stroke="rgba(148, 163, 184, 0.22)" stroke-dasharray="4 4" stroke-width="1" />
-              <path v-if="parsedNsdPreview.svgAreaPath" :d="parsedNsdPreview.svgAreaPath" fill="rgba(52, 211, 153, 0.18)" />
+              <rect class="nce-nsd-osc-bg" x="0" y="0" width="640" height="144" rx="6" />
+              <line class="nce-nsd-osc-midline" x1="0" y1="72" x2="640" y2="72" stroke-dasharray="4 4" stroke-width="1" />
+              <path v-if="parsedNsdPreview.svgAreaPath" class="nce-nsd-osc-area" :d="parsedNsdPreview.svgAreaPath" />
               <polyline
                 v-if="parsedNsdPreview.svgPoints"
+                class="nce-nsd-osc-line"
                 :points="parsedNsdPreview.svgPoints"
                 fill="none"
-                stroke="#34d399"
                 stroke-width="1.6"
                 stroke-linejoin="round"
               />
@@ -2993,6 +2993,22 @@ td.is-empty {
   height: 144px;
 }
 
+.nce-nsd-osc-bg {
+  fill: rgba(9, 13, 22, 0.92);
+}
+
+.nce-nsd-osc-midline {
+  stroke: rgba(148, 163, 184, 0.22);
+}
+
+.nce-nsd-osc-area {
+  fill: rgba(52, 211, 153, 0.18);
+}
+
+.nce-nsd-osc-line {
+  stroke: #34d399;
+}
+
 .nce-nsd-osc-mini {
   height: 92px;
 }
@@ -3037,6 +3053,84 @@ td.is-empty {
   font-family: var(--nano-font-mono, monospace);
   font-size: 0.8rem;
   color: #f8fafc;
+}
+
+/* Light-Mode Overrides for RFC / NanoSound DSL Preview Cards */
+[data-theme="light"] .nce-rfc-card {
+  background: #ffffff;
+  border-color: rgba(99, 102, 241, 0.24);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+}
+
+[data-theme="light"] .nce-rfc-title,
+[data-theme="light"] .nce-nsd-snip-label {
+  color: #0f172a;
+}
+
+[data-theme="light"] .nce-rfc-stats {
+  color: #475569;
+}
+
+[data-theme="light"] .nce-media-kind-pill {
+  background: rgba(5, 150, 105, 0.12);
+  color: #047857;
+}
+
+[data-theme="light"] .nce-synth-play-btn {
+  background: rgba(79, 70, 229, 0.12);
+  border-color: rgba(79, 70, 229, 0.38);
+  color: #3730a3;
+}
+
+[data-theme="light"] .nce-synth-play-btn:hover {
+  background: rgba(79, 70, 229, 0.2);
+}
+
+[data-theme="light"] .nce-synth-play-btn.active {
+  background: rgba(225, 29, 72, 0.14);
+  border-color: rgba(225, 29, 72, 0.42);
+  color: #be123c;
+}
+
+[data-theme="light"] .nce-nsd-osc-bg {
+  fill: #f8fafc;
+}
+
+[data-theme="light"] .nce-nsd-osc-midline {
+  stroke: rgba(100, 116, 139, 0.28);
+}
+
+[data-theme="light"] .nce-nsd-osc-area {
+  fill: rgba(5, 150, 105, 0.14);
+}
+
+[data-theme="light"] .nce-nsd-osc-line {
+  stroke: #059669;
+}
+
+[data-theme="light"] .nce-piano-roll-svg {
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+[data-theme="light"] .nce-nsd-layer-pill {
+  background: #f1f5f9;
+  border-color: rgba(5, 150, 105, 0.3);
+  color: #1e293b;
+}
+
+[data-theme="light"] .nce-nsd-layer-pill strong {
+  color: #047857;
+}
+
+[data-theme="light"] .nce-nsd-formula {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #3730a3;
+}
+
+[data-theme="light"] .nce-media-toolbar {
+  background: #f8fafc;
+  border-bottom-color: rgba(15, 23, 42, 0.12);
 }
 
 .nce-font-specimen-stage {
