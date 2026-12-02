@@ -45,6 +45,7 @@
     "colorPicker": "Kolory OKLCH & Kontrast",
     "maskedInput": "Maskowane Pola & PIN",
     "channelOsd": "Ekran HUD (Channel OSD)",
+    "voiceHud": "Voice HUD (NanoVoiceHud)",
     "numberStepper": "Nano Number Stepper",
     "datePicker": "Kalendarz (NanoDatePicker)",
     "secretPipe": "Tunel Haseł (NanoSecretPipe)",
