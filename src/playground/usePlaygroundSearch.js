@@ -317,6 +317,16 @@ export const PLAYGROUND_NAV_ITEMS = [
     componentTag: 'NanoChannelOsd',
     keywords: 'osd channel tv hud kanal numeryczny ekran overlay NanoWelcomeHud WelcomeHud',
   },
+  {
+    id: '/docs/voice-hud',
+    to: '/docs/voice-hud',
+    sectionKey: 'nav.layoutNavigation',
+    navKey: 'nav.voiceHud',
+    docFile: 'VoiceHudDoc.vue',
+    localeKeys: [],
+    componentTag: 'NanoVoiceHud',
+    keywords: 'voice hud stt speech syllables consensus dawg lexicon prefix fifo monotonic kendall tau streaming overlay',
+  },
   // Advanced, 3D & Visualization
   {
     id: '/docs/code-editor',
