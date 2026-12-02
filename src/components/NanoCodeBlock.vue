@@ -428,6 +428,8 @@ onUnmounted(() => {
   flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-y: none;
   scrollbar-width: none;
   gap: 0;
   padding: 0;
@@ -483,7 +485,7 @@ onUnmounted(() => {
 .code-tab-btn.active::after {
   content: '';
   position: absolute;
-  bottom: -1px;
+  bottom: 0;
   left: 0;
   right: 0;
   height: 2px;
