@@ -126,6 +126,20 @@ import NanoProcessBadge from './components/NanoProcessBadge.vue';
 import NanoProcessButton from './components/NanoProcessButton.vue';
 import NanoMorph from './components/NanoMorph.vue';
 import NanoPanorama360 from './components/NanoPanorama360.vue';
+import NanoVoiceHud from './components/NanoVoiceHud.vue';
+import {
+  VOICE_HUD_PHASES,
+  DEFAULT_VOICE_HUD_LABELS,
+  formatVoiceHudLang,
+  formatVoiceConsensusRatio,
+  resolveVoiceQuorumState,
+  computeVoiceLatencyPct,
+  formatVoiceOrderIndicator,
+  normalizeVoiceCandidate,
+  normalizeVoiceCommittedWord,
+  normalizeVoiceRibbonToken,
+  normalizeVoiceModelRow,
+} from './utils/voiceHud.js';
 import {
   BOUNDED_DRAG_BOUNDARY_ATTR,
   DEFAULT_ISOLATED_BOUNDARY_SELECTORS,
@@ -1264,6 +1278,19 @@ export {
   configureGlobalStorage,
   getScopedStorageController,
   NanoPanorama360,
+  NanoVoiceHud,
+  NanoVoiceHud as VoiceHud,
+  VOICE_HUD_PHASES,
+  DEFAULT_VOICE_HUD_LABELS,
+  formatVoiceHudLang,
+  formatVoiceConsensusRatio,
+  resolveVoiceQuorumState,
+  computeVoiceLatencyPct,
+  formatVoiceOrderIndicator,
+  normalizeVoiceCandidate,
+  normalizeVoiceCommittedWord,
+  normalizeVoiceRibbonToken,
+  normalizeVoiceModelRow,
   IDEAL_PANORAMA_ASPECT_RATIO,
   PANORAMA_PREFERRED_RATIO_TOLERANCE,
   DEFAULT_PANORAMA_KEYBOARD_SPEED_DEG,
@@ -1380,5 +1407,7 @@ export default {
     app.component(`${cp}NanoMorph`, NanoMorph);
     app.component(`${cp}NanoPanorama360`, NanoPanorama360);
     app.component(`${cp}Panorama360`, NanoPanorama360);
+    app.component(`${cp}NanoVoiceHud`, NanoVoiceHud);
+    app.component(`${cp}VoiceHud`, NanoVoiceHud);
   },
 };

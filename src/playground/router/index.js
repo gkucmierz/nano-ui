@@ -45,6 +45,7 @@ import LayoutDirectivesDoc from '../docs/LayoutDirectivesDoc.vue';
 import TextFieldDoc from '../docs/TextFieldDoc.vue';
 import MorphDoc from '../docs/MorphDoc.vue';
 import Panorama360Doc from '../docs/Panorama360Doc.vue';
+import VoiceHudDoc from '../docs/VoiceHudDoc.vue';
 import NotFoundDoc from '../docs/NotFoundDoc.vue';
 
 export const routes = [
@@ -398,6 +399,17 @@ export const routes = [
       componentName: 'NanoChannelOsd',
       type: 'component',
       description: 'TV-style multi-digit glassmorphic numeric HUD overlay for instant 01–99 channel/scene switching via 0–9 keys.',
+    },
+  },
+  {
+    path: '/docs/voice-hud',
+    name: 'VoiceHud',
+    component: VoiceHudDoc,
+    meta: {
+      title: 'NanoVoiceHud (Streaming Speech HUD) | Nano UI',
+      componentName: 'NanoVoiceHud',
+      type: 'component',
+      description: 'Generic real-time streaming speech HUD for live syllable chunks, lexicon prefix candidates, committed words with N/M consensus badges, and monotonic order telemetry.',
     },
   },
   {
