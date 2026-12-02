@@ -718,6 +718,17 @@ onUnmounted(() => {
               <span v-if="searchQuery.trim()" class="nav-match-tag">{{ getComponentTag('/docs/channel-osd') }}</span>
             </span>
           </router-link>
+          <router-link v-show="isRouteVisible('/docs/voice-hud')" to="/docs/voice-hud" class="nav-link" :class="{ 'kbd-selected': isKeyboardSelected('/docs/voice-hud') }" active-class="active" v-tooltip="isNarrow ? t('nav.voiceHud') : undefined">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+              <path d="M19 10v1a7 7 0 0 1-14 0v-1"/>
+              <line x1="12" y1="18" x2="12" y2="22"/>
+            </svg>
+            <span class="nav-label-group">
+              <span class="nav-label">{{ t('nav.voiceHud') }}</span>
+              <span v-if="searchQuery.trim()" class="nav-match-tag">{{ getComponentTag('/docs/voice-hud') }}</span>
+            </span>
+          </router-link>
           </div>
         </div>
 
