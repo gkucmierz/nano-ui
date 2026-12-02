@@ -45,6 +45,7 @@
     "colorPicker": "OKLCH Color Picker",
     "maskedInput": "Masked & PIN Input",
     "channelOsd": "Channel OSD (TV HUD)",
+    "voiceHud": "Voice HUD (NanoVoiceHud)",
     "numberStepper": "Nano Number Stepper",
     "datePicker": "Calendar (NanoDatePicker)",
     "secretPipe": "Secret Pipe (NanoSecretPipe)",
