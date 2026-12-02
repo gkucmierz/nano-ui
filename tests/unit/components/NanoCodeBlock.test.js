@@ -40,4 +40,13 @@ describe('NanoCodeBlock Component Structure & Slot Fallback', () => {
     assert.match(styleContent, /#059669/, 'Should have darkened green for light mode strings')
     assert.match(styleContent, /#d97706/, 'Should have darkened amber/yellow for light mode numbers')
   })
+
+  test('OVF-Y guard: .code-block-tabs must lock overflow-y: hidden and active indicator must stay inside bounds (bottom: 0)', () => {
+    const styleContent = descriptor.styles.map(s => s.content).join('\n')
+    const tabsBlock = styleContent.match(/\.code-block-tabs\s*\{[^}]*\}/)?.[0] || ''
+    const afterBlock = styleContent.match(/\.code-tab-btn\.active::after\s*\{[^}]*\}/)?.[0] || ''
+    assert.match(tabsBlock, /overflow-y:\s*hidden/, '.code-block-tabs with overflow-x: auto must explicitly set overflow-y: hidden')
+    assert.match(tabsBlock, /overscroll-behavior-y:\s*none/, '.code-block-tabs must block vertical elastic overscroll')
+    assert.match(afterBlock, /bottom:\s*0\b/, 'active tab indicator must not protrude below container height (bottom: -1px triggers vertical scroll)')
+  })
 })
