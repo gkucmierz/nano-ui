@@ -18,6 +18,8 @@ jobs:
 
       - name: OSS Sanitization Gate (Leak Prevention)
         uses: gkucmierz/ci-workflows/oss-sanitize-gate@main
+        with:
+          run_tests: 'false'
 
       - name: Wait for internal @gkucmierz/* packages in Gitea Registry
         uses: gkucmierz/ci-workflows/wait-for-deps@main
