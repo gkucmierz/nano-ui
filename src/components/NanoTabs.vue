@@ -311,6 +311,8 @@ const handleKeydown = (e, index) => {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
+  height: auto;
+  flex-shrink: 0;
   max-width: 100%;
   user-select: none;
   box-sizing: border-box;
