@@ -426,7 +426,7 @@ textarea.nano-input,
 /* ==========================================================================
    3. Docked Segmented Tabs (.nano-tabs, .nano-tab)
    ========================================================================== */
-.nano-tabs {
+.nano-tabs:not(.nano-tabs--docked):not(.nano-tabs--segmented) {
   display: flex;
   align-items: stretch;
   height: 100%;
