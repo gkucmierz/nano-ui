@@ -1187,6 +1187,7 @@ defineExpose({
 <style scoped>
 .nano-map {
   position: relative;
+  isolation: isolate;
   width: 100%;
   border-radius: 12px;
   border: 1px solid var(--nano-border, rgba(148, 163, 184, 0.2));
