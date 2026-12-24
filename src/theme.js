@@ -71,6 +71,13 @@ export const syncDocumentColorSchemeFromDom = () => {
 
 let colorSchemeObserverInstalled = false;
 let syncingFromObserver = false;
+const extractClassPolarityFromString = (rawClass = '') => {
+  const tokens = String(rawClass || '').trim().split(/\s+/).filter(Boolean);
+  if (tokens.includes('light') || tokens.includes('theme-light')) return 'light';
+  if (tokens.includes('dark') || tokens.includes('theme-dark')) return 'dark';
+  return null;
+};
+
 const ensureColorSchemeObserver = () => {
   if (
     colorSchemeObserverInstalled ||
@@ -86,11 +93,19 @@ const ensureColorSchemeObserver = () => {
     syncingFromObserver = true;
     try {
       const root = document.documentElement;
-      const classChanged = Array.isArray(mutations) && mutations.some((m) => m.attributeName === 'class');
+      const classMutations = Array.isArray(mutations)
+        ? mutations.filter((m) => m.attributeName === 'class')
+        : [];
       const attrChanged = Array.isArray(mutations) && mutations.some((m) => m.attributeName === 'data-theme');
-      if (classChanged && !attrChanged) {
+      if (classMutations.length > 0 && !attrChanged) {
         const classPolarity = detectHostClassTheme();
-        if (classPolarity) {
+        const prevPolarity = classMutations[0].oldValue !== undefined
+          ? extractClassPolarityFromString(classMutations[0].oldValue)
+          : undefined;
+        // Only mirror class polarity onto data-theme when an actual theme class (dark/light)
+        // changed — never clobber data-theme="light" on unrelated utility classes like `preload`!
+        const polarityActuallyChanged = prevPolarity === undefined || prevPolarity !== classPolarity;
+        if (polarityActuallyChanged && classPolarity) {
           if (classPolarity === 'light') {
             if (root.getAttribute('data-theme') !== 'light') {
               root.setAttribute('data-theme', 'light');
@@ -108,6 +123,7 @@ const ensureColorSchemeObserver = () => {
   obs.observe(document.documentElement, {
     attributes: true,
     attributeFilter: ['data-theme', 'class'],
+    attributeOldValue: true,
   });
 };
 
