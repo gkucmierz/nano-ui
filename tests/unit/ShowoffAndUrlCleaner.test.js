@@ -269,3 +269,52 @@ test('vue-url-cleaner integration strips fbclid, utm_*, and gclid on /showoff wh
   );
   assert.equal(findUnexpectedRuntimeDeps({ lodash: '^4.17.21' }).length, 1);
 });
+
+test('LogoConceptsLab showoff fullscreen reacts to global L language toggle (PL <-> EN) without hardcoded Polish UI strings', () => {
+  const labSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/playground/LogoConceptsLab.vue'), 'utf8');
+  const templateMatch = labSrc.match(/<template>[\s\S]*<\/template>/);
+  assert.ok(templateMatch, 'Expected <template> block in LogoConceptsLab.vue');
+  const templateSrc = templateMatch[0];
+
+  // 1. LogoConceptsLab must bind reactive `t(...)` from locales.js across fullscreen & standard controls
+  assert.ok(labSrc.includes("import { t } from '../locales.js';"));
+  assert.ok(templateSrc.includes("t('logoLab.exitFullscreen')"));
+  assert.ok(templateSrc.includes("t('logoLab.toggleMathArtifacts')"));
+  assert.ok(templateSrc.includes("t('logoLab.hudLabel')"));
+  assert.ok(templateSrc.includes("t('logoLab.stage3dFlow')"));
+  assert.ok(templateSrc.includes("t('logoLab.stage2dTag')"));
+  assert.ok(templateSrc.includes("t('logoLab.sliderYaw')"));
+  assert.ok(templateSrc.includes("t('logoLab.sliderPitch')"));
+  assert.ok(templateSrc.includes('getArtifactTag(art)'));
+
+  // 2. Zero hardcoded Polish diacritic text inside the template
+  assert.equal(
+    /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(templateSrc),
+    false,
+    'LogoConceptsLab.vue <template> must not contain hardcoded Polish strings'
+  );
+
+  // 3. Verify en.json and pl.json provide distinct localized logoLab strings for all fullscreen controls
+  const enDict = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'src/locales/en.json'), 'utf8'));
+  const plDict = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'src/locales/pl.json'), 'utf8'));
+  assert.ok(enDict.logoLab && plDict.logoLab, 'Both en.json and pl.json must define logoLab');
+  assert.deepEqual(Object.keys(enDict.logoLab).sort(), Object.keys(plDict.logoLab).sort());
+
+  assert.equal(plDict.logoLab.exitFullscreen, '✕ Zamknij Pełny Ekran (ESC)');
+  assert.equal(enDict.logoLab.exitFullscreen, '✕ Exit Fullscreen (ESC)');
+  assert.equal(plDict.logoLab.artifactPillar, '□ FILAR φ⁻³');
+  assert.equal(enDict.logoLab.artifactPillar, '□ PILLAR φ⁻³');
+  assert.equal(plDict.logoLab.artifactWedge, '△ KLIN φ⁻¹');
+  assert.equal(enDict.logoLab.artifactWedge, '△ WEDGE φ⁻¹');
+  assert.equal(plDict.logoLab.sliderYaw, 'Obrót Yaw (ψ):');
+  assert.equal(enDict.logoLab.sliderYaw, 'Yaw Rotation (ψ):');
+  assert.ok(enDict.logoLab.hudConverging.includes('{progress}'));
+  assert.ok(plDict.logoLab.hudConverging.includes('{progress}'));
+  assert.ok(enDict.logoLab.btnMcShooting.includes('{shots}'));
+  assert.ok(plDict.logoLab.btnMcShooting.includes('{shots}'));
+
+  // 4. Verify App.vue binds global `l: toggleLang` and LogoConceptsLab never shadows `l` in bindAll
+  const appSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/playground/App.vue'), 'utf8');
+  assert.ok(appSrc.includes('l: toggleLang'));
+  assert.equal(/\bl\s*:/.test(labSrc), false, 'LogoConceptsLab.vue must not shadow the global L key');
+});
