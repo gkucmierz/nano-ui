@@ -140,4 +140,11 @@ describe('Color-Scheme & Light-Mode Checkbox Parity (COLOR-SCHEME-SYNC-01)', () 
     assert.match(checkboxVue, /\.light\s+\.nano-checkbox-box/);
     assert.match(checkboxVue, /background:\s*#ffffff/);
   });
+
+  test('ensureColorSchemeObserver uses attributeOldValue so unrelated class toggles (e.g. preload) never wipe data-theme="light"', () => {
+    const themeSrc = fs.readFileSync(path.join(rootDir, 'src/theme.js'), 'utf8');
+    assert.match(themeSrc, /attributeOldValue:\s*true/);
+    assert.match(themeSrc, /extractClassPolarityFromString/);
+    assert.match(themeSrc, /polarityActuallyChanged/);
+  });
 });
