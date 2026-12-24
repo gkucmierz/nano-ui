@@ -20,6 +20,7 @@ import {
 import { measureSafeStageBounds } from '../utils/selectPositioning.js';
 import { fitTextDirective as vFitText } from '../utils/fitText.js';
 import { getGlobalKeyController, stepWrappedIndex } from '../utils/key-controller.js';
+import { t } from '../locales.js';
 import {
   sharedBrandConcept,
   interactiveSoundEnabled,
@@ -776,12 +777,13 @@ const isConceptCardFocusActive = () => {
 };
 
 const stepConceptByDelta = (delta) => {
+  const list = concepts.value;
   const curIdx = Math.max(
     0,
-    concepts.findIndex((c) => c.id === sharedBrandConcept.value)
+    list.findIndex((c) => c.id === sharedBrandConcept.value)
   );
-  const nextIdx = stepWrappedIndex(curIdx, delta, concepts.length);
-  const nextItem = concepts[nextIdx];
+  const nextIdx = stepWrappedIndex(curIdx, delta, list.length);
+  const nextItem = list[nextIdx];
   if (!nextItem) return;
   triggerConceptDemo(nextItem.id);
   const cardEl = conceptCardRefs.value?.[nextIdx];
@@ -883,19 +885,31 @@ onUnmounted(() => {
   }
 });
 
-const concepts = [
+const ARTIFACT_TAG_KEYS = Object.freeze({
+  'art-phi': 'logoLab.artifactPhi',
+  'art-pillar': 'logoLab.artifactPillar',
+  'art-wedge': 'logoLab.artifactWedge',
+  'art-sonic': 'logoLab.artifactSonic',
+});
+
+const getArtifactTag = (art) => {
+  const key = ARTIFACT_TAG_KEYS[art?.id];
+  return key ? t(key) : art?.tag || '';
+};
+
+const concepts = computed(() => [
   {
     id: 'PHI',
-    badge: '★ Oficjalne Logo (□ + △ + ○ • Bauhaus Φ)',
-    title: 'Bauhaus Φ Tri-Primitive (Kwadrat + Trójkąt + Koło)',
-    desc: 'Trzy elementarne figury geometryczne w ramie 18×18: Filar □ (szer. 18·φ⁻³ ≈ 4.25), Złoty Trójkąt △ (podział 18·φ⁻¹ : 18·φ⁻²) oraz Sfera Kwantowa ○ (r = 2.45).',
+    badge: t('logoLab.conceptPhiBadge'),
+    title: t('logoLab.conceptPhiTitle'),
+    desc: t('logoLab.conceptPhiDesc'),
     nsd: NANO_UI_SONIC_LOGO_NSD,
   },
   {
     id: 'A',
-    badge: 'Wariant A (3D Prism)',
-    title: 'Isometric N-Prism',
-    desc: 'Trzy fasetowane sztaby krystaliczne budujące literę N z głębią izometryczną 3D.',
+    badge: t('logoLab.conceptABadge'),
+    title: t('logoLab.conceptATitle'),
+    desc: t('logoLab.conceptADesc'),
     nsd: `seq(
   0ms:   0.58 * tri(440Hz) * expDecay(210ms),
   65ms:  0.50 * tri(glide(554.37Hz, 659.25Hz, easeOutCubic, 110ms)) * expDecay(195ms),
@@ -904,16 +918,16 @@ const concepts = [
   },
   {
     id: 'C',
-    badge: 'Wariant C (Detached Node)',
-    title: 'Detached Quantum Node',
-    desc: 'Zaokrąglony filar z ukośnym mostem i zawieszonym węzłem kwantowym.',
+    badge: t('logoLab.conceptCBadge'),
+    title: t('logoLab.conceptCTitle'),
+    desc: t('logoLab.conceptCDesc'),
     nsd: `seq(
   0ms:   0.52 * sin(523.25Hz) * expDecay(200ms),
   65ms:  0.48 * tri(glide(659.25Hz, 783.99Hz, easeOutCubic, 115ms)) * expDecay(190ms),
   130ms: 0.64 * sin(1567.98Hz) * expDecay(380ms) + 0.28 * sin(2093Hz) * expDecay(290ms)
 )`,
   },
-];
+]);
 </script>
 
 <template>
@@ -930,17 +944,17 @@ const concepts = [
     >
       <div class="logo-lab-header" :class="{ 'is-fullscreen-header': isFullscreenPresentation }">
         <div v-if="!isFullscreenPresentation">
-          <span class="lab-kicker">✨ BAUHAUS Φ TRI-PRIMITIVE (□ + △ + ○) • ARCHITEKTURA 3-URZĄDZENIA (DESKTOP / TABLET / MOBILE)</span>
-          <h3 class="lab-title">Interaktywne Studio 3D → 2D + Latające Artefakty `Math.*` &amp; Sprzężenie Akustyczne (.nsd)</h3>
+          <span class="lab-kicker">{{ t('logoLab.kicker') }}</span>
+          <h3 class="lab-title">{{ t('logoLab.title') }}</h3>
           <p class="lab-sub">
-            Przełączaj widok pomiędzy <strong>🖥️ Desktop (Dual-Stage 3D+2D)</strong>, <strong>📱 Tablet (780px Split-Deck)</strong> i <strong>📲 Mobile (390px Thumb-First + PiP 2D)</strong>
-            lub uruchom <strong>⛶ Prezentację Pełnoekranową (`100dvh`)</strong> z płynnym przepływem 3D, muzyką Ambient Φ i interaktywnym polem kursora!
+            {{ t('logoLab.subPrefix') }} <strong>{{ t('logoLab.subDesktop') }}</strong>, <strong>{{ t('logoLab.subTablet') }}</strong> {{ t('logoLab.subAnd') }} <strong>{{ t('logoLab.subMobile') }}</strong>
+            {{ t('logoLab.subOrLaunch') }} <strong>{{ t('logoLab.subFullscreen') }}</strong> {{ t('logoLab.subSuffix') }}
           </p>
         </div>
 
         <!-- Device Switcher + Fullscreen Presentation Button + Feature Toggles -->
         <div class="header-actions-col" :class="{ 'is-fullscreen-bar': isFullscreenPresentation }">
-          <div class="device-switcher-bar" role="group" aria-label="Device Viewport Switcher">
+          <div class="device-switcher-bar" role="group" :aria-label="t('logoLab.deviceSwitcherAria')">
             <button
               type="button"
               class="device-pill"
@@ -971,14 +985,14 @@ const concepts = [
               :class="{ 'is-active': isFullscreenPresentation }"
               @click="toggleFullscreenPresentation()"
             >
-              {{ isFullscreenPresentation ? '✕ Zamknij Pełny Ekran (ESC)' : '⛶ Pełny Ekran (100dvh)' }}
+              {{ isFullscreenPresentation ? t('logoLab.exitFullscreen') : t('logoLab.enterFullscreen') }}
             </button>
           </div>
 
           <div class="lab-toggles">
             <label class="silhouette-toggle">
               <NanoSwitch v-model="showMathArtifacts" color="violet" />
-              <span>✨ Artefakty 3D `Math.*`</span>
+              <span>{{ t('logoLab.toggleMathArtifacts') }}</span>
             </label>
             <label class="silhouette-toggle">
               <NanoSwitch
@@ -986,23 +1000,23 @@ const concepts = [
                 color="emerald"
                 @update:model-value="setAmbientBackgroundMusic"
               />
-              <span>🎵 Ambient Φ w Tle</span>
+              <span>{{ t('logoLab.toggleAmbient') }}</span>
             </label>
             <label class="silhouette-toggle">
               <NanoSwitch v-model="interactiveSoundEnabled" color="indigo" />
-              <span>🔊 Dźwięk 3D</span>
+              <span>{{ t('logoLab.toggleSound3d') }}</span>
             </label>
             <label class="silhouette-toggle">
               <NanoSwitch v-model="showGoldenGrid" color="amber" />
-              <span>Siatka φ</span>
+              <span>{{ t('logoLab.toggleGoldenGrid') }}</span>
             </label>
             <label class="silhouette-toggle">
               <NanoSwitch v-model="showLaserRays" color="emerald" />
-              <span>Promienie π<sub>XY</sub></span>
+              <span>{{ t('logoLab.toggleLaserRaysPrefix') }}<sub>XY</sub></span>
             </label>
             <label class="silhouette-toggle">
               <NanoSwitch v-model="silhouetteMode" color="cyan" />
-              <span>Mono 100%</span>
+              <span>{{ t('logoLab.toggleMono') }}</span>
             </label>
           </div>
         </div>
@@ -1013,17 +1027,17 @@ const concepts = [
         <!-- Live Mathematical Perfection Scalar HUD: L(Φ): 1 -> 0 (<= 10^-9) -->
         <div class="perfection-hud" :class="{ 'is-converged': scene3D.perfection.isConverged }">
           <div class="hud-main">
-            <span class="hud-label">L(Φ) ∈ [0, 1] (CEL ≤ 10⁻⁹):</span>
+            <span class="hud-label">{{ t('logoLab.hudLabel') }}</span>
             <span class="hud-value mono">
               {{ scene3D.perfection.fixed12 }} ({{ scene3D.perfection.formatted }})
             </span>
             <span class="hud-badge" :class="{ 'is-ok': scene3D.perfection.isConverged }">
               {{
                 scene3D.perfection.isConverged
-                  ? '✓ ZBIEŻNOŚĆ ≤ 10⁻⁹'
+                  ? t('logoLab.hudConverged')
                   : isConverging
-                    ? `⚡ ZBIEŻNOŚĆ ${convergenceProgress}%`
-                    : '⟳ OMIATANIE MATH.*'
+                    ? t('logoLab.hudConverging', { progress: convergenceProgress })
+                    : t('logoLab.hudSweeping')
               }}
             </span>
           </div>
@@ -1053,8 +1067,8 @@ const concepts = [
                 <span class="stage-tag">
                   {{
                     scene3D.isOrthographicLock
-                      ? '🔒 CIEŃ 2D (0°, 0°) • WZORY MATH.* ZBIEŻNE'
-                      : '🌊 PŁYNNY PRZEPŁYW 3D + EFEKT KURSORA Φ (PORUSZAJ KURSOREM)'
+                      ? t('logoLab.stage3dLocked')
+                      : t('logoLab.stage3dFlow')
                   }}
                 </span>
                 <span class="stage-coords mono">ψ={{ yawDeg.toFixed(1) }}° | θ={{ pitchDeg.toFixed(1) }}°</span>
@@ -1255,7 +1269,7 @@ const concepts = [
                           font-weight="800"
                           font-family="ui-monospace, SFMono-Regular, monospace"
                         >
-                          {{ art.tag }}
+                          {{ getArtifactTag(art) }}
                         </text>
                         <g
                           :fill="silhouetteMode ? '#d4d4d8' : art.isLocked ? 'var(--nano-lab-accent-locked)' : 'var(--nano-lab-card-text-muted)'"
@@ -1730,7 +1744,7 @@ const concepts = [
                             font-weight="800"
                             font-family="ui-monospace, SFMono-Regular, monospace"
                           >
-                            {{ art.tag }}
+                            {{ getArtifactTag(art) }}
                           </text>
                           <g
                             :fill="silhouetteMode ? '#d4d4d8' : art.isLocked ? 'var(--nano-lab-accent-locked)' : 'var(--nano-lab-card-text-muted)'"
@@ -1865,13 +1879,13 @@ const concepts = [
             <div v-if="deviceViewport !== 'mobile'" class="projection-arrow">
               <span class="arrow-math mono">π_XY(x,y,z) = (x,y)</span>
               <span class="arrow-glyph">⟶</span>
-              <span class="arrow-caption">Cień Ortogonalny 1:1</span>
+              <span class="arrow-caption">{{ t('logoLab.orthoShadowCaption') }}</span>
             </div>
 
             <!-- Right / Split: Exact 2D Shadow (The Official Flat Logo + Monte Carlo N-Field!) -->
             <div v-if="deviceViewport !== 'mobile'" class="stage-box" :class="{ 'is-exact-match': scene3D.isOrthographicLock }">
               <div class="stage-box-head">
-                <span class="stage-tag">CIEŃ 2D = LITERA "N" (&lt;rect&gt; □ + &lt;polygon&gt; △ + &lt;circle&gt; ○)</span>
+                <span class="stage-tag">{{ t('logoLab.stage2dTag') }}</span>
                 <span class="stage-coords mono">
                   {{
                     showMonteCarloOverlay
@@ -1994,7 +2008,7 @@ const concepts = [
               :class="{ 'is-locked': art.isLocked }"
             >
               <div class="mob-pill-top">
-                <span class="mob-pill-tag" :style="{ color: art.isLocked ? 'var(--nano-lab-accent-locked)' : art.color }">{{ art.tag }}</span>
+                <span class="mob-pill-tag" :style="{ color: art.isLocked ? 'var(--nano-lab-accent-locked)' : art.color }">{{ getArtifactTag(art) }}</span>
                 <span class="mob-pill-delta mono">{{ art.delta }}</span>
               </div>
               <div class="mob-pill-expr mono">{{ art.expr }}</div>
@@ -2053,8 +2067,8 @@ const concepts = [
               >
                 {{
                   isConverging
-                    ? `⚡ Trwa Omiatanie Math.* i Zbieżność L(Φ)... (${convergenceProgress}%)`
-                    : '⚡ Zbieżność L(Φ): 1.0 → 10⁻⁹ (Omiatanie Math.* + Złoty Akord!)'
+                    ? t('logoLab.btnConverging', { progress: convergenceProgress })
+                    : t('logoLab.btnConverge')
                 }}
               </button>
               <button
@@ -2065,39 +2079,39 @@ const concepts = [
               >
                 {{
                   isMonteCarloShooting
-                    ? `🎯 Strzelanie Monte Carlo (${monteCarloState.totalShots} pkt)...`
-                    : '🎯 Monte Carlo N-Perfekcja (Strzelaj Punktami)'
+                    ? t('logoLab.btnMcShooting', { shots: monteCarloState.totalShots })
+                    : t('logoLab.btnMcStart')
                 }}
               </button>
               <button type="button" class="stage-btn" :class="{ 'is-active-orbit': isAutoOrbiting }" @click="toggleAutoOrbit()">
-                {{ isAutoOrbiting ? '🌊 Płynny Przepływ 3D + Kursor Φ (Aktywny)' : '🪐 Wznów Płynny Przepływ 3D' }}
+                {{ isAutoOrbiting ? t('logoLab.btnFlowActive') : t('logoLab.btnFlowResume') }}
               </button>
               <button type="button" class="stage-btn" @click="animateToAngles(0, 0); triggerConceptDemo('PHI')">
-                🎯 Rzut Cienia 2D (0°, 0°)
+                {{ t('logoLab.btnShadow2d') }}
               </button>
               <button type="button" class="stage-btn" @click="animateToAngles(34, 22)">
-                🧊 Izometria 3D (34°, 22°)
+                {{ t('logoLab.btnIso3d') }}
               </button>
               <button type="button" class="stage-btn" @click="animateToAngles(-42, 18)">
-                📐 Paralaksa Z (-42°, 18°)
+                {{ t('logoLab.btnParallaxZ') }}
               </button>
             </div>
 
             <!-- Live Warm Ambient Audio Telemetry Bar (Responds to Gentle Flow & Cursor Movement!) -->
             <div class="audio-telemetry-strip mono">
-              <span>🎹 Nuta (Pitch θ): <strong>{{ liveAudioTelemetry.noteName }}</strong></span>
-              <span>🎧 Stereo Pan (Yaw ψ): <strong>{{ liveAudioTelemetry.pan >= 0 ? `R +${liveAudioTelemetry.pan}` : `L ${liveAudioTelemetry.pan}` }}</strong></span>
-              <span>🎛️ Ciepły Filtr LPF: <strong>{{ liveAudioTelemetry.cutoffHz }} Hz</strong></span>
-              <span>🎶 Akord Ambient: <strong>216 + 270 + 324 Hz (Just Maj9)</strong></span>
+              <span>{{ t('logoLab.audioNote') }} <strong>{{ liveAudioTelemetry.noteName }}</strong></span>
+              <span>{{ t('logoLab.audioPan') }} <strong>{{ liveAudioTelemetry.pan >= 0 ? `R +${liveAudioTelemetry.pan}` : `L ${liveAudioTelemetry.pan}` }}</strong></span>
+              <span>{{ t('logoLab.audioLpf') }} <strong>{{ liveAudioTelemetry.cutoffHz }} Hz</strong></span>
+              <span>{{ t('logoLab.audioAmbientChord') }} <strong>216 + 270 + 324 Hz (Just Maj9)</strong></span>
             </div>
 
             <div class="sliders-row">
               <div class="slider-item">
-                <span class="mono">Obrót Yaw (ψ): {{ yawDeg.toFixed(1) }}°</span>
+                <span class="mono">{{ t('logoLab.sliderYaw') }} {{ yawDeg.toFixed(1) }}°</span>
                 <NanoSlider :model-value="yawDeg" :min="-65" :max="65" :step="0.1" size="sm" @update:model-value="onSliderYaw" />
               </div>
               <div class="slider-item">
-                <span class="mono">Nachylenie Pitch (θ): {{ pitchDeg.toFixed(1) }}°</span>
+                <span class="mono">{{ t('logoLab.sliderPitch') }} {{ pitchDeg.toFixed(1) }}°</span>
                 <NanoSlider :model-value="pitchDeg" :min="-45" :max="45" :step="0.1" size="sm" @update:model-value="onSliderPitch" />
               </div>
             </div>
@@ -2111,7 +2125,7 @@ const concepts = [
         ref="conceptsGridRef"
         class="concepts-grid"
         role="radiogroup"
-        aria-label="Warianty koncepcji logo (użyj strzałek lewo/prawo z zapętleniem %)"
+        :aria-label="t('logoLab.conceptsAria')"
         @focusin="isConceptsFocused = true"
         @focusout="onConceptsGridFocusOut"
       >
@@ -2132,7 +2146,7 @@ const concepts = [
         >
           <div class="concept-top">
             <span class="concept-badge">{{ item.badge }}</span>
-            <span v-if="sharedBrandConcept === item.id" class="active-pill">✓ Aktywne w Sidebarze</span>
+            <span v-if="sharedBrandConcept === item.id" class="active-pill">{{ t('logoLab.activeInSidebar') }}</span>
           </div>
 
           <h4 class="concept-name">{{ item.title }}</h4>
