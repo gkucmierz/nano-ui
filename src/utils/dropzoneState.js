@@ -6,6 +6,132 @@
  */
 
 export const DROPZONE_MODES = Object.freeze(['box', 'overlay']);
+export const DROPZONE_TARGET_MODES = Object.freeze(['self', 'window', 'parent', 'element', 'selector']);
+
+/**
+ * Resolves a polymorphic `dropTarget` specification into a concrete DOM EventTarget:
+ * - `'self'` | `null` | `undefined` | `false` | `0` -> `rootEl` itself
+ * - `'window'` | `'global'` | `'document'` | `'body'` | `true` -> global `window` (fallback `document.body`)
+ * - Positive integer `N` (e.g. `1`, `5`, `10000`) -> walks `parentElement` up to `N` levels,
+ *   clamping cleanly at `window` / `document.body` so large numbers never overshoot or loop forever
+ * - Vue template ref (`{ value: HTMLElement }`) or DOM `HTMLElement` / `EventTarget` -> that element directly
+ * - CSS selector string (e.g. `'.panel-card'`, `'#stage'`) -> `rootEl.closest(selector)` fallback `document.querySelector(selector)`
+ */
+export function resolveDropzoneTarget(rootEl, dropTarget = 'self', env = {}) {
+  const win = env.win !== undefined ? env.win : globalThis.window;
+  const doc = env.doc !== undefined ? env.doc : globalThis.document;
+  const selfResult = { kind: 'self', target: rootEl || null, isExternal: false, depth: 0 };
+
+  if (
+    dropTarget === null ||
+    dropTarget === undefined ||
+    dropTarget === false ||
+    dropTarget === '' ||
+    dropTarget === 'self' ||
+    dropTarget === 0
+  ) {
+    return selfResult;
+  }
+
+  // Global window / body scope
+  if (
+    dropTarget === true ||
+    dropTarget === 'window' ||
+    dropTarget === 'global' ||
+    dropTarget === 'document' ||
+    dropTarget === 'body'
+  ) {
+    const globalTarget = win || doc?.body || rootEl || null;
+    return {
+      kind: 'window',
+      target: globalTarget,
+      isExternal: Boolean(globalTarget && globalTarget !== rootEl),
+      depth: Infinity,
+    };
+  }
+
+  // Numeric ancestor depth (e.g. 1 = direct parent, 5 = 5 levels up, 10000 = clamped to body/window)
+  if (Object.prototype.toString.call(dropTarget) === '[object Number]' && Number.isFinite(dropTarget)) {
+    const steps = Math.floor(dropTarget);
+    if (steps <= 0 || !rootEl) return selfResult;
+
+    let current = rootEl;
+    let walked = 0;
+    const bodyEl = doc?.body || null;
+    const htmlEl = doc?.documentElement || null;
+
+    while (walked < steps) {
+      const next = current.parentElement || current.parentNode || null;
+      if (!next || next === doc || next === htmlEl) {
+        // Reached top of DOM tree -> clamp cleanly to window (or body if no window)
+        const topTarget = win || bodyEl || current;
+        return {
+          kind: topTarget === win ? 'window' : 'parent',
+          target: topTarget,
+          isExternal: Boolean(topTarget && topTarget !== rootEl),
+          depth: walked,
+        };
+      }
+      current = next;
+      walked += 1;
+      if (bodyEl && current === bodyEl) {
+        // Stop walking once document.body is reached (e.g. dropTarget = 10000)
+        const topTarget = steps > walked && win ? win : bodyEl;
+        return {
+          kind: topTarget === win ? 'window' : 'parent',
+          target: topTarget,
+          isExternal: Boolean(topTarget && topTarget !== rootEl),
+          depth: walked,
+        };
+      }
+    }
+
+    return {
+      kind: current === rootEl ? 'self' : 'parent',
+      target: current,
+      isExternal: Boolean(current && current !== rootEl),
+      depth: walked,
+    };
+  }
+
+  // CSS selector string (closest ancestor first, then document query)
+  if (Object.prototype.toString.call(dropTarget) === '[object String]') {
+    const sel = dropTarget.trim();
+    if (!sel) return selfResult;
+    let matched = null;
+    try {
+      matched = rootEl?.closest?.(sel) || doc?.querySelector?.(sel) || null;
+    } catch {
+      matched = null;
+    }
+    if (!matched) return selfResult;
+    return {
+      kind: matched === rootEl ? 'self' : 'selector',
+      target: matched,
+      isExternal: matched !== rootEl,
+      depth: null,
+    };
+  }
+
+  // Vue template ref ({ value: el }) or direct EventTarget / HTMLElement
+  const unwrapped =
+    dropTarget &&
+    Object.prototype.toString.call(dropTarget) === '[object Object]' &&
+    'value' in dropTarget
+      ? dropTarget.value
+      : dropTarget;
+
+  if (unwrapped && Object.prototype.toString.call(unwrapped.addEventListener) === '[object Function]') {
+    return {
+      kind: unwrapped === rootEl ? 'self' : unwrapped === win ? 'window' : 'element',
+      target: unwrapped,
+      isExternal: unwrapped !== rootEl,
+      depth: null,
+    };
+  }
+
+  return selfResult;
+}
 
 const VIDEO_EXT_RE = /\.(mov|mp4|webm|m4v|mkv|avi|ogv)$/i;
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|svg|avif|bmp|ico)$/i;
