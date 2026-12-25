@@ -5,6 +5,13 @@ import NanoProcessBadge from './NanoProcessBadge.vue';
 import vRipple from '../directives/ripple.js';
 import { getScopedStorageController, normalizeStorageMode } from '../utils/storage-controller.js';
 import { lockModalBackgroundScroll, unlockModalBackgroundScroll } from '../utils/modalScrollLock.js';
+import {
+  MODAL_BASE_Z_INDEX,
+  registerModal,
+  bringModalToFront,
+  unregisterModal,
+  isTopMostModal,
+} from '../utils/modalStack.js';
 import { normalizeModalProcessState } from '../utils/modalProcess.js';
 import { extractFeatureTitleSlug, clampModalGeometryBox } from '../utils/modalGeometry.js';
 import {
@@ -17,7 +24,9 @@ import { is } from '../utils/type.js';
 
 const nanoStorage = getScopedStorageController('nano-ui');
 const modalScrollLockToken = Symbol('nano-modal-scroll-lock');
+const modalStackId = Symbol('nano-modal-stack');
 let modalInstanceCounter = 0;
+const activeZIndex = ref(MODAL_BASE_Z_INDEX);
 
 const isMounted = ref(false);
 const activeFullscreenHost = ref(null);
@@ -67,6 +76,7 @@ const props = defineProps({
   okVariant: { type: String, default: 'primary' },
 
   closeOnBackdrop: { type: Boolean, default: true },
+  backdrop: { type: Boolean, default: true },
   glassmorphism: { type: Boolean, default: false },
   glassHeader: { type: Boolean, default: false },
   glassFooter: { type: Boolean, default: false },
@@ -93,7 +103,13 @@ const resolvedTeleportTarget = computed(
   () => props.teleportTo || activeFullscreenHost.value || 'body'
 );
 
-const emit = defineEmits(['close', 'ok', 'cancel', 'update:modelValue', 'update:visible', 'update:show', 'update:open', 'geometry-change']);
+const emit = defineEmits(['close', 'ok', 'cancel', 'focus', 'update:modelValue', 'update:visible', 'update:show', 'update:open', 'geometry-change']);
+
+const bringToFront = () => {
+  if (!isVisible.value) return;
+  activeZIndex.value = bringModalToFront(modalStackId);
+  emit('focus');
+};
 
 const isVisible = computed(() => {
   if (props.modelValue !== undefined) return props.modelValue;
@@ -520,9 +536,7 @@ const onGlobalKeyDown = (e) => {
       ) {
         return;
       }
-      const overlays = document.querySelectorAll('.nano-modal-overlay');
-      const topOverlay = overlays.length > 0 ? overlays[overlays.length - 1] : null;
-      if (topOverlay && topOverlay !== modalOverlay.value) {
+      if (!isTopMostModal(modalStackId)) {
         return;
       }
       if (modalOverlay.value.querySelector('.nano-select-dropdown')) {
@@ -571,10 +585,15 @@ watch(isVisible, async (newVal, oldVal) => {
     });
   }
   if (newVal) {
+    // Register in shared Z-index focus stack so simultaneous windows layer cleanly
+    activeZIndex.value = registerModal(modalStackId);
+
     // Restore saved geometry from localStorage (clamped non-destructively in memory, never overwriting storage)
     restoreGeometry();
 
-    lockModalBackgroundScroll(modalScrollLockToken);
+    if (props.backdrop !== false) {
+      lockModalBackgroundScroll(modalScrollLockToken);
+    }
     if (is(globalThis.window, Object)) {
       window.addEventListener('keydown', onGlobalKeyDown, { capture: true });
       window.addEventListener('resize', onModalWindowResize, { passive: true });
@@ -590,10 +609,11 @@ watch(isVisible, async (newVal, oldVal) => {
     }
     if (props.okVariant === 'danger' && props.showCancel && cancelBtnRef.value) {
       cancelBtnRef.value.focus();
-    } else if (modalOverlay.value) {
+    } else if (props.backdrop !== false && modalOverlay.value) {
       modalOverlay.value.focus();
     }
   } else {
+    unregisterModal(modalStackId);
     modalResizeScheduler.cancel();
     unlockModalBackgroundScroll(modalScrollLockToken);
     if (is(globalThis.window, Object)) {
@@ -607,6 +627,7 @@ watch(isVisible, async (newVal, oldVal) => {
 }, { immediate: true });
 
 onUnmounted(() => {
+  unregisterModal(modalStackId);
   modalResizeScheduler.cancel();
   unlockModalBackgroundScroll(modalScrollLockToken);
   if (is(globalThis.document, Object)) {
@@ -665,6 +686,7 @@ const handleCancel = () => { emit('cancel'); closeModal(); };
 defineExpose({
   open: openModal,
   close: closeModal,
+  bringToFront,
   toggleMaximize: () => handleHeaderDblClick({}),
   resetGeometry,
   persistGeometry,
@@ -683,17 +705,27 @@ defineExpose({
 <template>
   <Teleport v-if="isMounted" :to="resolvedTeleportTarget">
     <transition name="nano-modal-fade">
-      <div v-if="isVisible" class="nano-modal-overlay" :class="{ 'nano-glass': glassmorphism }"
-        @click.self="handleBackdropClick" @keydown.esc.stop="handleOverlayEsc" tabindex="-1" ref="modalOverlay">
+      <div
+        v-if="isVisible"
+        class="nano-modal-overlay"
+        :class="{ 'nano-glass': glassmorphism && backdrop, 'is-modeless': !backdrop }"
+        :style="{ zIndex: activeZIndex }"
+        @click.self="backdrop && handleBackdropClick()"
+        @keydown.esc.stop="handleOverlayEsc"
+        tabindex="-1"
+        ref="modalOverlay"
+      >
         <div
           class="nano-modal-window"
           :class="{ 'is-dragging': isDragging, 'is-resizing': isResizing, 'is-maximized': isMaximized }"
           :style="computedWindowStyle"
           role="dialog"
-          aria-modal="true"
+          :aria-modal="backdrop ? 'true' : 'false'"
           :aria-labelledby="showHeader && title ? modalTitleId : undefined"
           :aria-label="(!showHeader || !title) && title ? title : undefined"
           ref="modalWindow"
+          @mousedown.capture="bringToFront"
+          @focusin="bringToFront"
         >
 
           <!-- HEADER -->
@@ -796,6 +828,17 @@ defineExpose({
 .nano-modal-overlay.nano-glass {
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+}
+
+.nano-modal-overlay.is-modeless {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  pointer-events: none;
+}
+
+.nano-modal-overlay.is-modeless .nano-modal-window {
+  pointer-events: auto;
 }
 
 .nano-modal-window {
