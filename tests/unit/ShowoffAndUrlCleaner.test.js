@@ -255,14 +255,18 @@ test('vue-url-cleaner integration strips fbclid, utm_*, and gclid on /showoff wh
       /^file:\.\/vendor-tarballs\/vue-url-cleaner.*\.tgz$/.test(urlCleanerSpec),
     `Expected vue-url-cleaner devDependency to be ^1.0.0 or Docker CI vendor tarball, got: ${urlCleanerSpec}`
   );
+  const ALLOWED_FIRST_PARTY_RUNTIME_DEPS = new Set(['@gkucmierz/key-controller']);
   const findUnexpectedRuntimeDeps = (depsField) =>
     Object.entries(depsField || {}).filter(
-      ([, spec]) => !/^file:\.\/vendor-tarballs\/[^\s'"]+\.tgz$/.test(String(spec))
+      ([name, spec]) =>
+        !ALLOWED_FIRST_PARTY_RUNTIME_DEPS.has(name) &&
+        !/^file:\.\/vendor-tarballs\/[^\s'"]+\.tgz$/.test(String(spec))
     );
   assert.deepEqual(findUnexpectedRuntimeDeps(pkgJson.dependencies), []);
-  // Regression guard for Docker CI vendor-tarball staging (empty {} or file:./vendor-tarballs/*.tgz vs real dep)
+  // Regression guard for Docker CI vendor-tarball staging (empty {}, allowed 1st-party dep, or file:./vendor-tarballs/*.tgz vs 3rd-party dep)
   assert.deepEqual(findUnexpectedRuntimeDeps(undefined), []);
   assert.deepEqual(findUnexpectedRuntimeDeps({}), []);
+  assert.deepEqual(findUnexpectedRuntimeDeps({ '@gkucmierz/key-controller': '^1.1.0' }), []);
   assert.deepEqual(
     findUnexpectedRuntimeDeps({ 'vue-url-cleaner': 'file:./vendor-tarballs/vue-url-cleaner.tgz' }),
     []
