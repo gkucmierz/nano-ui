@@ -5,6 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DROPZONE_MODES,
+  DROPZONE_TARGET_MODES,
+  resolveDropzoneTarget,
   classifyMediaFile,
   inspectDataTransferMedia,
   formatDropzoneBytes,
@@ -176,4 +178,79 @@ test('v1.8.41 governance invariants: THEME-INSTANT-01, NanoModal size presets, N
   assert.match(primitivesCss, /--nano-tri-bg/);
   assert.match(primitivesCss, /\.nano-tri-border-card\.is-selected:not\(\.is-hover-active\)::before/);
   assert.match(primitivesCss, /mask-composite:\s*exclude/);
+});
+
+test('dropzoneState: resolveDropzoneTarget handles self, window, parentDepth clamping, ref, and CSS selector', () => {
+  assert.deepEqual(DROPZONE_TARGET_MODES, ['self', 'window', 'parent', 'element', 'selector']);
+
+  const makeEl = (tag, cls = '') => ({
+    tag,
+    cls,
+    parentElement: null,
+    addEventListener() {},
+    removeEventListener() {},
+    closest(sel) {
+      let cur = this;
+      while (cur) {
+        if (sel === `.${cur.cls}`) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    },
+  });
+
+  const fakeWin = { addEventListener() {}, removeEventListener() {} };
+  const body = makeEl('body', 'root-body');
+  const card = makeEl('div', 'panel-card');
+  const group = makeEl('div', 'field-group');
+  const dropRoot = makeEl('div', 'nano-dropzone');
+
+  card.parentElement = body;
+  group.parentElement = card;
+  dropRoot.parentElement = group;
+
+  const env = { win: fakeWin, doc: { body, documentElement: makeEl('html'), querySelector: () => card } };
+
+  // self & 0
+  const selfRes = resolveDropzoneTarget(dropRoot, 'self', env);
+  assert.equal(selfRes.kind, 'self');
+  assert.equal(selfRes.target, dropRoot);
+  assert.equal(selfRes.isExternal, false);
+
+  // window
+  const winRes = resolveDropzoneTarget(dropRoot, 'window', env);
+  assert.equal(winRes.kind, 'window');
+  assert.equal(winRes.target, fakeWin);
+  assert.equal(winRes.isExternal, true);
+
+  // numeric parentDepth = 1 -> group
+  const d1 = resolveDropzoneTarget(dropRoot, 1, env);
+  assert.equal(d1.kind, 'parent');
+  assert.equal(d1.target, group);
+  assert.equal(d1.isExternal, true);
+  assert.equal(d1.depth, 1);
+
+  // numeric parentDepth = 2 -> card
+  const d2 = resolveDropzoneTarget(dropRoot, 2, env);
+  assert.equal(d2.kind, 'parent');
+  assert.equal(d2.target, card);
+  assert.equal(d2.depth, 2);
+
+  // numeric parentDepth = 10000 -> clamps cleanly at body/window without infinite loop
+  const dMax = resolveDropzoneTarget(dropRoot, 10000, env);
+  assert.equal(dMax.kind, 'window');
+  assert.equal(dMax.target, fakeWin);
+  assert.equal(dMax.isExternal, true);
+
+  // Vue template ref ({ value: card })
+  const refRes = resolveDropzoneTarget(dropRoot, { value: card }, env);
+  assert.equal(refRes.kind, 'element');
+  assert.equal(refRes.target, card);
+  assert.equal(refRes.isExternal, true);
+
+  // CSS selector
+  const selRes = resolveDropzoneTarget(dropRoot, '.panel-card', env);
+  assert.equal(selRes.kind, 'selector');
+  assert.equal(selRes.target, card);
+  assert.equal(selRes.isExternal, true);
 });
