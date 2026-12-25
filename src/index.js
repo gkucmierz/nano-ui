@@ -319,6 +319,7 @@ import {
 import {
   NON_TEXT_INPUT_TYPES,
   isEditableTextTarget,
+  isKeyAcceptedByEditableTarget,
   isNativeControlConflict,
   parseKeyCombo,
   createKeyController,
@@ -958,6 +959,7 @@ export {
   useCoupledSelection,
   NON_TEXT_INPUT_TYPES,
   isEditableTextTarget,
+  isKeyAcceptedByEditableTarget,
   isNativeControlConflict,
   parseKeyCombo,
   createKeyController,
