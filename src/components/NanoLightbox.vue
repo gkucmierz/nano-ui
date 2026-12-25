@@ -2,6 +2,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, useId, useSlots } from 'vue';
 import vRipple from '../directives/ripple.js';
 import { getScopedStorageController, normalizeStorageMode } from '../utils/storage-controller.js';
+import { resolveLayoutViewport } from '../utils/modalGeometry.js';
 import {
   computeLightboxStageGeometry,
   parseSvgViewBoxDimensions,
@@ -133,9 +134,7 @@ const resolveDefaultZoomForItem = (item) => {
 const syncViewportMetrics = () => {
   const win = globalThis.window;
   if (!win) return;
-  const vw = Number(win.visualViewport?.width || win.innerWidth) || 1440;
-  const vh = Number(win.visualViewport?.height || win.innerHeight) || 900;
-  viewportSize.value = { width: Math.round(vw), height: Math.round(vh) };
+  viewportSize.value = resolveLayoutViewport(win, { width: 1440, height: 900 });
 };
 
 const syncImageIntrinsicDimensions = () => {
@@ -660,7 +659,6 @@ onMounted(() => {
   const win = globalThis.window;
   if (win) {
     win.addEventListener('resize', syncViewportMetrics, { passive: true });
-    win.visualViewport?.addEventListener('resize', syncViewportMetrics, { passive: true });
   }
   if (props.modelValue) {
     restoreLightboxState({ applyIndex: true });
@@ -672,7 +670,6 @@ onBeforeUnmount(() => {
   const win = globalThis.window;
   if (win) {
     win.removeEventListener('resize', syncViewportMetrics);
-    win.visualViewport?.removeEventListener('resize', syncViewportMetrics);
   }
   const dlg = dialogRef.value;
   if (dlg?.open) {
