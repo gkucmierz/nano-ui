@@ -41,4 +41,45 @@ describe('@gkucmierz/nano-ui key-controller onSequence()', () => {
     ctrl.destroy();
     assert.equal(ctrl.size, 0);
   });
+
+  it('triggers Space / " " bindings when no interactive button has focus and yields to focused buttons', () => {
+    const ctrl = createKeyController({ target: null });
+    let rolls = 0;
+    let prevented = 0;
+
+    ctrl.on('Space', () => {
+      rolls += 1;
+    });
+
+    const pressSpace = (target) => {
+      ctrl.handleKeyDown({
+        key: ' ',
+        shiftKey: false,
+        ctrlKey: false,
+        altKey: false,
+        metaKey: false,
+        target,
+        preventDefault() {
+          prevented += 1;
+        }
+      });
+    };
+
+    // Unfocused page / 3D canvas -> rolls dice
+    pressSpace({ tagName: 'BODY' });
+    pressSpace({ tagName: 'CANVAS' });
+    assert.equal(rolls, 2);
+    assert.equal(prevented, 2);
+
+    // Focused button / role="button" / option / nested child inside button -> yields to native control
+    pressSpace({ tagName: 'BUTTON' });
+    pressSpace({ tagName: 'HEADER', getAttribute: (k) => (k === 'role' ? 'button' : null) });
+    pressSpace({ tagName: 'LI', getAttribute: (k) => (k === 'role' ? 'option' : null) });
+    pressSpace({ tagName: 'SPAN', closest: () => ({ tagName: 'BUTTON' }) });
+    pressSpace({ tagName: 'INPUT', type: 'text' });
+    assert.equal(rolls, 2);
+    assert.equal(prevented, 2);
+
+    ctrl.destroy();
+  });
 });
