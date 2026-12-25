@@ -254,3 +254,34 @@ test('dropzoneState: resolveDropzoneTarget handles self, window, parentDepth cla
   assert.equal(selRes.target, card);
   assert.equal(selRes.isExternal, true);
 });
+
+test('dropzoneState: leaving an element dropTarget after traversing nested children immediately clears isDragOver', () => {
+  const machine = createDropzoneStateMachine();
+  const childA = { id: 'a' };
+  const childB = { id: 'b' };
+  const outside = { id: 'outside' };
+  const container = {
+    contains(node) {
+      return node === container || node === childA || node === childB;
+    },
+  };
+
+  // Drag enters container and crosses multiple child nodes (inflating dragDepth)
+  machine.onDragEnter({ currentTarget: container, relatedTarget: outside });
+  machine.onDragEnter({ currentTarget: container, relatedTarget: childA });
+  machine.onDragLeave({ currentTarget: container, relatedTarget: childA });
+  machine.onDragEnter({ currentTarget: container, relatedTarget: childB });
+  machine.onDragLeave({ currentTarget: container, relatedTarget: childB });
+  assert.equal(machine.getState().isDragOver, true);
+
+  // Drag exits container to an outside element -> MUST immediately clear isDragOver!
+  machine.onDragLeave({ currentTarget: container, relatedTarget: outside });
+  assert.equal(machine.getState().isDragOver, false);
+  assert.equal(machine.getState().dragDepth, 0);
+
+  // Re-enter and exit browser viewport (relatedTarget === null) -> MUST immediately clear!
+  machine.onDragEnter({ currentTarget: container, relatedTarget: outside });
+  assert.equal(machine.getState().isDragOver, true);
+  machine.onDragLeave({ currentTarget: container, relatedTarget: null });
+  assert.equal(machine.getState().isDragOver, false);
+});
