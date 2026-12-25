@@ -102,6 +102,20 @@ watch(() => props.unmasked, (val) => {
 
 const steps = computed(() => parseMaskSteps(props.mask, props.tokens));
 
+const keyAcceptPattern = computed(() => {
+  const parts = new Set();
+  for (const step of steps.value) {
+    if (step.type === 'slot' && step.token?.pattern instanceof RegExp) {
+      const src = step.token.pattern.source;
+      if (src === '.' || src === '[\\s\\S]') return undefined;
+      parts.add(src);
+    } else if (step.type === 'literal' && step.char) {
+      parts.add(step.char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    }
+  }
+  return parts.size > 0 ? `^(?:${[...parts].join('|')})$` : undefined;
+});
+
 const maskResult = computed(() => applyMask(
   rawState.value,
   props.mask,
@@ -259,6 +273,7 @@ defineExpose({
         data-lpignore="true"
         data-bwignore="true"
         :data-form-type="masked ? 'other' : undefined"
+        :data-key-accept="keyAcceptPattern"
         @input="onInput"
         @paste="onPaste"
         @keydown="onKeyDown"
