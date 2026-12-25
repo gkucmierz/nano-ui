@@ -1,10 +1,11 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import {
   createDropzoneStateMachine,
   validateDroppedFiles,
   formatDropzoneBytes,
   inspectDataTransferMedia,
+  resolveDropzoneTarget,
 } from '../utils/dropzoneState.js';
 
 const props = defineProps({
@@ -68,16 +69,32 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  /**
+   * Scope where drag-and-drop listeners are attached while highlighting ONLY this dropzone:
+   * - `'self'` (default): only when dragging directly over this element
+   * - `'window'` | `'body'` | `true`: anywhere in the app viewport
+   * - positive integer `N` (e.g. `1`, `2`, `10000`): N parent elements up (clamped cleanly at body/window)
+   * - HTMLElement / Vue template ref / CSS selector (e.g. `'.panel-card'`): specific ancestor container
+   */
+  dropTarget: {
+    type: [String, Number, Boolean, Object],
+    default: 'self',
+  },
 });
 
 const emit = defineEmits(['files', 'drop-files', 'reject', 'drag-change', 'drag-media']);
 
+const rootRef = ref(null);
 const fileInputRef = ref(null);
 const machine = createDropzoneStateMachine({ disabled: props.disabled });
 const internalDragOver = ref(false);
 const draggedMedia = ref(inspectDataTransferMedia(null));
 const lastAcceptedFiles = ref([]);
 const lastError = ref('');
+const activeExternalTarget = ref(null);
+
+let boundTarget = null;
+let boundWindowBlur = null;
 
 watch(
   () => props.disabled,
@@ -126,19 +143,109 @@ function syncState(st, event = null) {
 }
 
 function handleDragEnter(e) {
+  if (activeExternalTarget.value) return;
   e.preventDefault();
   syncState(machine.onDragEnter(e), e);
 }
 
 function handleDragOver(e) {
+  if (activeExternalTarget.value) return;
   e.preventDefault();
   syncState(machine.onDragOver(e), e);
 }
 
 function handleDragLeave(e) {
+  if (activeExternalTarget.value) return;
   e.preventDefault();
   syncState(machine.onDragLeave(e), e);
 }
+
+function handleExternalDragEnter(e) {
+  if (props.disabled) return;
+  if (!inspectDataTransferMedia(e).hasFiles) return;
+  e.preventDefault();
+  syncState(machine.onDragEnter(e), e);
+}
+
+function handleExternalDragOver(e) {
+  if (props.disabled) return;
+  if (!inspectDataTransferMedia(e).hasFiles) return;
+  e.preventDefault();
+  syncState(machine.onDragOver(e), e);
+}
+
+function handleExternalDragLeave(e) {
+  if (props.disabled) return;
+  e.preventDefault();
+  syncState(machine.onDragLeave(e), e);
+}
+
+function handleExternalDrop(e) {
+  if (!inspectDataTransferMedia(e).hasFiles) return;
+  e.preventDefault();
+  syncState(machine.onDrop(e));
+  if (props.disabled) return;
+  const files = e.dataTransfer?.files;
+  if (files && files.length > 0) {
+    processIncomingFiles(files, e);
+  }
+}
+
+function handleWindowReset() {
+  if (internalDragOver.value) {
+    syncState(machine.reset());
+  }
+}
+
+function detachExternalListeners() {
+  if (boundTarget) {
+    boundTarget.removeEventListener('dragenter', handleExternalDragEnter);
+    boundTarget.removeEventListener('dragover', handleExternalDragOver);
+    boundTarget.removeEventListener('dragleave', handleExternalDragLeave);
+    boundTarget.removeEventListener('drop', handleExternalDrop);
+    boundTarget = null;
+  }
+  if (boundWindowBlur && globalThis.window) {
+    globalThis.window.removeEventListener('blur', boundWindowBlur);
+    globalThis.window.removeEventListener('dragend', boundWindowBlur);
+    boundWindowBlur = null;
+  }
+  activeExternalTarget.value = null;
+}
+
+function bindDropTarget() {
+  detachExternalListeners();
+  syncState(machine.reset());
+  const resolved = resolveDropzoneTarget(rootRef.value, props.dropTarget);
+  if (resolved.isExternal && resolved.target) {
+    boundTarget = resolved.target;
+    activeExternalTarget.value = resolved.target;
+    boundTarget.addEventListener('dragenter', handleExternalDragEnter);
+    boundTarget.addEventListener('dragover', handleExternalDragOver);
+    boundTarget.addEventListener('dragleave', handleExternalDragLeave);
+    boundTarget.addEventListener('drop', handleExternalDrop);
+    if (globalThis.window) {
+      boundWindowBlur = handleWindowReset;
+      globalThis.window.addEventListener('blur', boundWindowBlur);
+      globalThis.window.addEventListener('dragend', boundWindowBlur);
+    }
+  }
+}
+
+onMounted(() => {
+  nextTick(bindDropTarget);
+});
+
+watch(
+  () => props.dropTarget,
+  () => {
+    nextTick(bindDropTarget);
+  }
+);
+
+onBeforeUnmount(() => {
+  detachExternalListeners();
+});
 
 function processIncomingFiles(rawFileList, event) {
   lastError.value = '';
@@ -162,6 +269,7 @@ function processIncomingFiles(rawFileList, event) {
 }
 
 function handleDrop(e) {
+  if (activeExternalTarget.value) return;
   e.preventDefault();
   syncState(machine.onDrop(e));
   if (props.disabled) return;
@@ -219,6 +327,7 @@ defineExpose({
 
 <template>
   <div
+    ref="rootRef"
     class="nano-dropzone"
     :class="[
       `nano-dropzone--${mode}`,

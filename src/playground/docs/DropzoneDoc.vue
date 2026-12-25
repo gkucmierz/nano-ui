@@ -1,6 +1,7 @@
 <script setup>
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import NanoDropzone from '../../components/NanoDropzone.vue';
+import NanoSelect from '../../components/NanoSelect.vue';
 import NanoSwitch from '../../components/NanoSwitch.vue';
 import NanoNumberStepper from '../../components/NanoNumberStepper.vue';
 import NanoCodeBlock from '../../components/NanoCodeBlock.vue';
@@ -21,6 +22,37 @@ const overlayDropzoneRef = ref(null);
 const overlayForceHover = ref(false);
 const overlayAccent = ref('indigo');
 const overlayActiveFile = ref('nagranie-z-index-demo.mov (14.2 MB)');
+
+// Demo 3: Delegated Drop Scope (self / card ref / parent depth / window)
+const scopeCardRef = ref(null);
+const scopeMode = ref('card-ref');
+const scopeParentDepth = ref(1);
+const scopeWindowSwitch = ref(false);
+const scopeDropLog = ref([]);
+
+const SCOPE_OPTIONS = [
+  { value: 'self', label: 'self — tylko pole dropzone' },
+  { value: 'card-ref', label: 'ref — cała karta (scopeCardRef)' },
+  { value: 'parent-depth', label: 'parentDepth (N) — N poziomów w górę' },
+  { value: 'window', label: 'window — całe okno aplikacji' },
+];
+
+const resolvedDemoDropTarget = computed(() => {
+  if (scopeWindowSwitch.value || scopeMode.value === 'window') return 'window';
+  if (scopeMode.value === 'card-ref') return scopeCardRef;
+  if (scopeMode.value === 'parent-depth') return scopeParentDepth.value;
+  return 'self';
+});
+
+function onScopeFiles(accepted) {
+  const first = accepted[0];
+  if (!first) return;
+  scopeDropLog.value.unshift({
+    id: `${Date.now()}-${Math.random()}`,
+    text: `${first.name} (${formatDropzoneBytes(first.size)}) — scope: ${scopeWindowSwitch.value ? 'window' : scopeMode.value}`,
+  });
+  scopeDropLog.value = scopeDropLog.value.slice(0, 4);
+}
 
 const ACCENT_OPTIONS = ['cyan', 'indigo', 'emerald', 'amber', 'rose'];
 
@@ -92,6 +124,7 @@ const codeTabs = createDocTabs({
         'accent: "cyan" | "indigo" | "emerald" | "amber" | "rose" (default: "cyan") — Glow & border accent color',
         'compact: Boolean (default: false) — Horizontal compact drop bar layout in box mode',
         'forceDragOver: Boolean (default: false) — Programmatically preview the active drag-hover state',
+        'dropTarget: "self" | "window" | number | HTMLElement | Ref | selector (default: "self") — Attach drag/drop listeners to an ancestor or whole window while highlighting ONLY this dropzone',
         'disabled: Boolean (default: false) — Disables file dialog and drag hover reactions',
       ],
     },
@@ -107,6 +140,7 @@ const codeTabs = createDocTabs({
       title: 'Headless Utilities',
       items: [
         'createDropzoneStateMachine({ disabled }) — Depth-counted + contains(relatedTarget) anti-flicker drag controller',
+        'resolveDropzoneTarget(rootEl, dropTarget) — Pure resolver for "self", "window", parent depth N (clamped to body/window), ref, and CSS selector',
         'validateDroppedFiles(fileList, { accept, maxSizeBytes, multiple }) — Pure validator returning { accepted, rejected }',
         'matchesAcceptPattern(file, accept) — MIME wildcard ("video/*") and extension (".mov") matcher',
       ],
@@ -263,6 +297,55 @@ const codeTabs = createDocTabs({
             <NanoSwitch v-model="overlayForceHover" size="sm" />
             <span>Pokaż nakładkę <code>mode="overlay"</code> na żywo (Force Drag-Over)</span>
           </label>
+        </div>
+      </div>
+
+      <!-- DEMO 3: Delegated Drop Scope (self vs parent ref vs parentDepth vs window) -->
+      <div ref="scopeCardRef" class="dz-card">
+        <div class="dz-card-head">
+          <div>
+            <h3 class="controls-title">
+              3. Zasięg Nasłuchu (<code>dropTarget</code>: <code>self</code> / <code>ref</code> / <code>parentDepth</code> / <code>window</code>)
+            </h3>
+            <p class="desc-sm">
+              Gdy na stronie jest tylko jedna strefa zrzutu, ustaw <code>drop-target="window"</code>, przekaż <code>ref</code> kontenera albo liczbę poziomów w górę (np. <code>:drop-target="2"</code> — duże wartości bezpiecznie zatrzymują się na <code>body</code>/<code>window</code>). Upuść plik w dowolnym miejscu wybranego obszaru — podświetli się wyłącznie poniższy box!
+            </p>
+          </div>
+        </div>
+
+        <div class="dz-controls-row">
+          <div style="min-width: 260px;">
+            <NanoSelect
+              v-model="scopeMode"
+              :options="SCOPE_OPTIONS"
+              :disabled="scopeWindowSwitch"
+              size="sm"
+            />
+          </div>
+          <label class="dz-switch-label">
+            <NanoSwitch v-model="scopeWindowSwitch" size="sm" />
+            <span>Całe okno (<code>drop-target="window"</code>)</span>
+          </label>
+          <div v-if="scopeMode === 'parent-depth' && !scopeWindowSwitch" class="dz-stepper-group">
+            <span>Poziomy w górę:</span>
+            <NanoNumberStepper v-model="scopeParentDepth" :min="0" :max="10000" :step="1" size="sm" />
+          </div>
+        </div>
+
+        <NanoDropzone
+          mode="box"
+          compact
+          accent="emerald"
+          :drop-target="resolvedDemoDropTarget"
+          title="Przeciągnij plik nad wybraną strefę zasięgu — podświetli się tylko ten element"
+          :subtitle="`Aktywny dropTarget: ${scopeWindowSwitch ? 'window' : scopeMode === 'parent-depth' ? scopeParentDepth : scopeMode}`"
+          @files="onScopeFiles"
+        />
+
+        <div v-if="scopeDropLog.length" class="dz-log-list">
+          <div v-for="entry in scopeDropLog" :key="entry.id" class="dz-log-item accepted">
+            ✓ {{ entry.text }}
+          </div>
         </div>
       </div>
     </div>
