@@ -14,10 +14,52 @@ import { createDocTabs } from '../docSnippets.js';
 
 const { showAlert, showConfirm } = useDialog();
 const showBasic = ref(false);
+const showStackLayer1 = ref(false);
+const showStackLayer2 = ref(false);
+const showStackLayer3 = ref(false);
+const showFloatA = ref(false);
+const showFloatB = ref(false);
+const showFloatC = ref(false);
+const floatFocusOrder = ref([]);
 const showProcessModal = ref(false);
 const showAdvanced = ref(false);
 const showCustom = ref(false);
 const showLightbox = ref(false);
+
+const markFloatFocus = (id) => {
+  floatFocusOrder.value = [...floatFocusOrder.value.filter((item) => item !== id), id];
+};
+
+const removeFloatFocus = (id) => {
+  floatFocusOrder.value = floatFocusOrder.value.filter((item) => item !== id);
+};
+
+const openFloatWindow = (id) => {
+  if (id === 'A') showFloatA.value = true;
+  if (id === 'B') showFloatB.value = true;
+  if (id === 'C') showFloatC.value = true;
+  markFloatFocus(id);
+};
+
+const closeFloatWindow = (id) => {
+  if (id === 'A') showFloatA.value = false;
+  if (id === 'B') showFloatB.value = false;
+  if (id === 'C') showFloatC.value = false;
+  removeFloatFocus(id);
+};
+
+const openAllFloatWindows = () => {
+  openFloatWindow('A');
+  openFloatWindow('B');
+  openFloatWindow('C');
+};
+
+const closeAllFloatWindows = () => {
+  showFloatA.value = false;
+  showFloatB.value = false;
+  showFloatC.value = false;
+  floatFocusOrder.value = [];
+};
 
 const processDemoMode = ref('pending');
 let processCycleTimer = null;
@@ -342,6 +384,8 @@ const codeTabs = createDocTabs({
         'appPrefix: String (default: auto-detected) - Host app prefix for hierarchical key <appPrefix>_nano-ui_<storageKey>',
         'storageKey: String (default: "") - Prop/modal key suffix persisted via @gkucmierz/storage-controller',
         'showHeader / showBody / showFooter: Boolean (default: true) - Toggle modal sections',
+        'closeOnBackdrop: Boolean (default: true) - Close modal when clicking dimmed backdrop',
+        'backdrop: Boolean (default: true) - Render dimmed overlay & lock background scroll; set false for simultaneous floating modeless windows with click-to-front Z-index focus',
         'glassmorphism: Boolean (default: false) - Enable backdrop blur overlay',
         'glassHeader / glassFooter: Boolean (default: false) - Frosted backdrop-filter blur on modal header / footer',
         'okVariant: "primary" | "danger" | "success" (default: "primary") - Semantic OK button color & safe Cancel focus on danger',
@@ -354,6 +398,7 @@ const codeTabs = createDocTabs({
       title: 'Events',
       items: [
         '@update:modelValue / @close: () => void - Emitted when modal closes (X button, ESC, backdrop)',
+        '@focus: () => void - Emitted when the modal is promoted to the top of the shared Z-index modalStack',
         '@ok: () => void - Emitted on OK button click',
         '@cancel: () => void - Emitted on Cancel button click (auto-closes modal)',
         '@geometry-change: ({ x, y, width, height, isMaximized, mode, storageKey }) => void - Emitted on drag/resize/reset',
@@ -363,6 +408,7 @@ const codeTabs = createDocTabs({
       title: 'Exposed Methods & State (via template ref)',
       items: [
         'open() / close(): void - Programmatically open or close modal',
+        'bringToFront(): void - Promote this modal to the highest Z-index in modalStack',
         'toggleMaximize(): void - Toggle fullscreen vs restored window geometry',
         'resetGeometry(): void - Clear saved position/size in active storage and recenter modal',
         'effectiveStorageKey / resolvedStorageMode: ComputedRef<String>',
@@ -402,6 +448,222 @@ const codeTabs = createDocTabs({
       >
         <template #body>
           <p>This is a standard modal with default settings. Press ESC or click outside to close.</p>
+        </template>
+      </NanoModal>
+    </div>
+
+    <div class="demo-section">
+      <h3>Multi-Window &amp; Stacked Modals (<code>:backdrop="true"</code> vs <code>:backdrop="false"</code>)</h3>
+      <p class="section-subtitle">
+        Every <code>&lt;NanoModal&gt;</code> registers in the shared <code>modalStack</code> Z-index manager.
+        With <code>:backdrop="true"</code> (default), nested modals stack with layered backdrops where closing the top modal reveals the one underneath.
+        With <code>:backdrop="false"</code>, multiple draggable &amp; resizable windows stay open simultaneously — clicking any window brings it to the top Z-index, and <code>ESC</code> closes only the top-most window.
+      </p>
+
+      <div class="multi-modal-grid">
+        <div class="multi-modal-card">
+          <div class="multi-modal-card-head">
+            <span class="storage-badge badge-ss">backdrop="true"</span>
+            <span class="storage-label">Stacked Backdrop Modals (Layered)</span>
+          </div>
+          <p class="storage-desc">
+            Open Layer 1, then trigger Layer 2 and Layer 3 on top. Each backdrop dims the layer below; pressing <code>ESC</code> or clicking outside dismisses only the top-most modal.
+          </p>
+          <div class="inspector-actions">
+            <button type="button" class="demo-btn" @click="showStackLayer1 = true">
+              Open Stacked Layer 1
+            </button>
+          </div>
+        </div>
+
+        <div class="multi-modal-card">
+          <div class="multi-modal-card-head">
+            <span class="storage-badge badge-ls">backdrop="false"</span>
+            <span class="storage-label">Simultaneous Modeless Floating Windows</span>
+          </div>
+          <p class="storage-desc">
+            Open multiple independent windows at once without blocking the page. Drag, resize, and click any window to promote its Z-index to the front.
+          </p>
+          <div class="inspector-actions">
+            <button type="button" class="demo-btn" @click="openAllFloatWindows">
+              Open All 3 Windows
+            </button>
+            <button type="button" class="demo-btn secondary-btn" @click="openFloatWindow('A')">
+              Window A
+            </button>
+            <button type="button" class="demo-btn secondary-btn" @click="openFloatWindow('B')">
+              Window B
+            </button>
+            <button type="button" class="demo-btn secondary-btn" @click="openFloatWindow('C')">
+              Window C
+            </button>
+            <button
+              v-if="showFloatA || showFloatB || showFloatC"
+              type="button"
+              class="demo-btn secondary-btn"
+              @click="closeAllFloatWindows"
+            >
+              Close All
+            </button>
+          </div>
+          <div class="float-stack-readout">
+            <span class="inspector-caption">Z-index stack (bottom &rarr; top):</span>
+            <span v-if="floatFocusOrder.length === 0" class="status-pill is-muted">No floating windows open</span>
+            <span
+              v-for="(winId, idx) in floatFocusOrder"
+              :key="`stack-${winId}`"
+              class="status-pill"
+              :class="idx === floatFocusOrder.length - 1 ? 'is-saved' : 'is-active'"
+            >
+              Window {{ winId }}{{ idx === floatFocusOrder.length - 1 ? ' (Top)' : '' }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stacked Backdrop Modals (Layer 1 -> 2 -> 3) -->
+      <NanoModal
+        :visible="showStackLayer1"
+        title="Stacked Modal — Layer 1"
+        :width="520"
+        :backdrop="true"
+        :draggable="true"
+        :resizable="true"
+        storage="none"
+        :show-footer="false"
+        @close="showStackLayer1 = false"
+      >
+        <template #body>
+          <p style="margin-top: 0;">
+            This is <strong>Layer 1</strong> with a standard backdrop. Opening Layer 2 places a fresh backdrop and higher Z-index window above this modal.
+          </p>
+          <div class="inspector-actions">
+            <button type="button" class="demo-btn" @click="showStackLayer2 = true">
+              Open Layer 2 on Top
+            </button>
+            <button type="button" class="demo-btn secondary-btn" @click="showStackLayer1 = false">
+              Close Layer 1
+            </button>
+          </div>
+        </template>
+      </NanoModal>
+
+      <NanoModal
+        :visible="showStackLayer2"
+        title="Stacked Modal — Layer 2"
+        :width="460"
+        :backdrop="true"
+        :draggable="true"
+        :resizable="true"
+        storage="none"
+        :show-footer="false"
+        @close="showStackLayer2 = false"
+      >
+        <template #body>
+          <p style="margin-top: 0;">
+            <strong>Layer 2</strong> sits above Layer 1. Pressing <code>ESC</code> or clicking the backdrop closes only Layer 2 and reveals Layer 1 intact.
+          </p>
+          <div class="inspector-actions">
+            <button type="button" class="demo-btn" @click="showStackLayer3 = true">
+              Open Layer 3 on Top
+            </button>
+            <button type="button" class="demo-btn secondary-btn" @click="showStackLayer2 = false">
+              Close Layer 2
+            </button>
+          </div>
+        </template>
+      </NanoModal>
+
+      <NanoModal
+        :visible="showStackLayer3"
+        title="Stacked Modal — Layer 3 (Top)"
+        :width="400"
+        :backdrop="true"
+        :draggable="true"
+        storage="none"
+        :show-footer="false"
+        @close="showStackLayer3 = false"
+      >
+        <template #body>
+          <p style="margin-top: 0;">
+            <strong>Layer 3</strong> is currently on top of the stack. Press <code>ESC</code> three times in a row to unwind Layers 3 &rarr; 2 &rarr; 1 in exact LIFO order.
+          </p>
+          <button type="button" class="demo-btn secondary-btn" @click="showStackLayer3 = false">
+            Dismiss Layer 3
+          </button>
+        </template>
+      </NanoModal>
+
+      <!-- Simultaneous Floating Modeless Windows (A / B / C) -->
+      <NanoModal
+        :visible="showFloatA"
+        title="Floating Window A (Modeless)"
+        :width="380"
+        :backdrop="false"
+        :draggable="true"
+        :resizable="true"
+        storage="none"
+        :show-footer="false"
+        @focus="markFloatFocus('A')"
+        @close="closeFloatWindow('A')"
+      >
+        <template #body>
+          <p style="margin-top: 0;">
+            <strong>Window A</strong> runs with <code>:backdrop="false"</code>. Drag it aside and click Window B or C — clicking back inside Window A immediately raises it to the top Z-index.
+          </p>
+          <div class="inspector-actions">
+            <button type="button" class="demo-btn secondary-btn" @click="openFloatWindow('B')">
+              Focus / Open Window B
+            </button>
+          </div>
+        </template>
+      </NanoModal>
+
+      <NanoModal
+        :visible="showFloatB"
+        title="Floating Window B (Modeless)"
+        :width="380"
+        :backdrop="false"
+        :draggable="true"
+        :resizable="true"
+        storage="none"
+        :show-footer="false"
+        @focus="markFloatFocus('B')"
+        @close="closeFloatWindow('B')"
+      >
+        <template #body>
+          <p style="margin-top: 0;">
+            <strong>Window B</strong> coexists freely alongside Window A and Window C without locking background scroll or blocking page controls underneath.
+          </p>
+          <div class="inspector-actions">
+            <button type="button" class="demo-btn secondary-btn" @click="openFloatWindow('C')">
+              Focus / Open Window C
+            </button>
+          </div>
+        </template>
+      </NanoModal>
+
+      <NanoModal
+        :visible="showFloatC"
+        title="Floating Window C (Modeless)"
+        :width="380"
+        :backdrop="false"
+        :draggable="true"
+        :resizable="true"
+        storage="none"
+        :show-footer="false"
+        @focus="markFloatFocus('C')"
+        @close="closeFloatWindow('C')"
+      >
+        <template #body>
+          <p style="margin-top: 0;">
+            <strong>Window C</strong> shares the same <code>modalStack</code>. Press <code>ESC</code> to dismiss only whichever floating window is currently on top.
+          </p>
+          <div class="inspector-actions">
+            <button type="button" class="demo-btn secondary-btn" @click="openFloatWindow('A')">
+              Focus / Open Window A
+            </button>
+          </div>
         </template>
       </NanoModal>
     </div>
@@ -839,6 +1101,37 @@ h3 {
   padding: 1.5rem;
   border-radius: 8px;
   border: 1px solid var(--nano-border-card);
+}
+
+.multi-modal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 1rem;
+}
+
+.multi-modal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: 8px;
+  background: var(--nano-bg-muted);
+  border: 1px solid var(--nano-border-subtle);
+}
+
+.multi-modal-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.float-stack-readout {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding-top: 0.25rem;
 }
 
 .storage-playground-grid {
