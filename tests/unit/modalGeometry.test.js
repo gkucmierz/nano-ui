@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   extractFeatureTitleSlug,
   resolveCssViewportPixels,
+  resolveLayoutViewport,
   clampModalGeometryBox,
 } from '../../src/utils/modalGeometry.js';
 
@@ -182,5 +183,44 @@ describe('NanoModal Per-Feature Geometry Persistence & Split-Screen Clamping', (
       minHeight: 200,
     });
     assert.deepEqual(backOn4K, frozenOriginal);
+  });
+
+  it('LAYOUT-VIEWPORT-01: ignores pinch-zoom visualViewport shrink while still clamping on Cmd+/Cmd- layout zoom', () => {
+    // Trackpad/touch pinch-zoom (scale = 2.4): visualViewport shrinks to 600x375, layout innerWidth/innerHeight stays 1440x900
+    const pinchedWin = {
+      [Symbol.toStringTag]: 'Window',
+      innerWidth: 1440,
+      innerHeight: 900,
+      visualViewport: { width: 600, height: 375, scale: 2.4 },
+    };
+    assert.deepEqual(resolveLayoutViewport(pinchedWin), { width: 1440, height: 900 });
+
+    // Browser layout zoom (Cmd+): innerWidth/innerHeight shrink to 960x600 while scale stays 1
+    const layoutZoomedWin = {
+      [Symbol.toStringTag]: 'Window',
+      innerWidth: 960,
+      innerHeight: 600,
+      visualViewport: { width: 960, height: 600, scale: 1 },
+    };
+    assert.deepEqual(resolveLayoutViewport(layoutZoomedWin), { width: 960, height: 600 });
+
+    // Static regression barrier: no floating overlay / modal / select / lightbox may bind to visualViewport
+    const guardedFiles = [
+      '../../src/components/NanoModal.vue',
+      '../../src/components/NanoLightbox.vue',
+      '../../src/components/NanoSelect.vue',
+      '../../src/components/GlobalTooltip.vue',
+      '../../src/components/NanoLangPicker.vue',
+      '../../src/components/MutatingHeader.vue',
+      '../../src/utils/fillHeight.js',
+    ];
+    for (const relPath of guardedFiles) {
+      const src = readFileSync(resolve(__dirname, relPath), 'utf8');
+      assert.equal(
+        /\bvisualViewport\b/.test(src),
+        false,
+        `${relPath} must not use visualViewport (pinch-zoom immunity: LAYOUT-VIEWPORT-01)`
+      );
+    }
   });
 });

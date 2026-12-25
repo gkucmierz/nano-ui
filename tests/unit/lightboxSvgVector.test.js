@@ -10,6 +10,7 @@ import { parse, compileScript, compileTemplate } from 'vue/compiler-sfc';
 import vRipple from '../../src/directives/ripple.js';
 import * as storageControllerMod from '../../src/utils/storage-controller.js';
 import * as lightboxGeometryMod from '../../src/utils/lightboxGeometry.js';
+import * as modalGeometryMod from '../../src/utils/modalGeometry.js';
 import {
   parseSvgViewBoxDimensions,
   normalizeLightboxSvgMarkup,
@@ -49,6 +50,10 @@ function loadCompiledNanoLightbox() {
         /import\s+\{([^}]+)\}\s+from\s+['"]\.\.\/utils\/lightboxGeometry\.js['"];?/g,
         (_m, spec) => `const {${spec.replace(/\s+as\s+/g, ': ')}} = __lightboxGeometry;`
       )
+      .replace(
+        /import\s+\{([^}]+)\}\s+from\s+['"]\.\.\/utils\/modalGeometry\.js['"];?/g,
+        (_m, spec) => `const {${spec.replace(/\s+as\s+/g, ': ')}} = __modalGeometry;`
+      )
       .replace(/export\s+default\s+/, 'const __sfc = ')
       .replace(/export\s+function\s+render/, 'function render');
 
@@ -65,6 +70,7 @@ function loadCompiledNanoLightbox() {
     __vRipple: vRipple,
     __storageController: storageControllerMod,
     __lightboxGeometry: lightboxGeometryMod,
+    __modalGeometry: modalGeometryMod,
     __result: result,
     globalThis,
     Number,
