@@ -286,6 +286,7 @@ import {
 import {
   extractFeatureTitleSlug,
   resolveCssViewportPixels,
+  resolveLayoutViewport,
   clampModalGeometryBox,
 } from './utils/modalGeometry.js';
 import {
@@ -933,6 +934,7 @@ export {
   resetModalScrollLocks,
   extractFeatureTitleSlug,
   resolveCssViewportPixels,
+  resolveLayoutViewport,
   clampModalGeometryBox,
   computeBoundedCenterScroll,
   computeCenteredScrollLeft,
