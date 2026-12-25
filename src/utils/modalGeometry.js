@@ -48,6 +48,31 @@ export function resolveCssViewportPixels(dim, viewportSpan, fallbackPx) {
 }
 
 /**
+ * Resolves the CSS Layout Viewport (`window.innerWidth` / `window.innerHeight`), intentionally
+ * ignoring `window.visualViewport` (`LAYOUT-VIEWPORT-01`).
+ *
+ * Why:
+ * - Browser layout zoom (`Cmd+` / `Cmd-`) and window resizes update `window.innerWidth / innerHeight`
+ *   and fire `window` `resize` -> modals/lightboxes clamp gracefully and restore when zoomed back out.
+ * - Trackpad/touch pinch-zoom only shrinks `window.visualViewport` (`scale > 1`) without changing
+ *   the layout viewport -> optical magnification MUST NEVER shrink, clamp, or mutate modal layout.
+ */
+export function resolveLayoutViewport(
+  win = globalThis.window,
+  { width: fallbackWidth = 1280, height: fallbackHeight = 800 } = {}
+) {
+  if (!is(win, Object)) {
+    return { width: fallbackWidth, height: fallbackHeight };
+  }
+  const rawW = Number(win.innerWidth) || Number(win.document?.documentElement?.clientWidth) || fallbackWidth;
+  const rawH = Number(win.innerHeight) || Number(win.document?.documentElement?.clientHeight) || fallbackHeight;
+  return {
+    width: Math.round(rawW > 0 ? rawW : fallbackWidth),
+    height: Math.round(rawH > 0 ? rawH : fallbackHeight),
+  };
+}
+
+/**
  * Clamps persisted modal geometry (`x`, `y`, `width`, `height`) to the active viewport
  * while preserving user-chosen coordinates on split-screen panes where default modal
  * width (e.g. 1160px) exceeds the current browser width.
