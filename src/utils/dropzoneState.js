@@ -395,10 +395,25 @@ export function createDropzoneStateMachine({ disabled = false } = {}) {
 
   const onDragLeave = (event = null) => {
     if (isDisabled) return getState();
-    // If the pointer moved into a child element inside currentTarget, keep hover active
     const cur = event?.currentTarget;
     const rel = event?.relatedTarget;
-    if (cur && rel && typeof cur.contains === 'function' && cur.contains(rel)) {
+    // When currentTarget is a DOM Element (supports .contains), boundary checks are exact:
+    // - moving into a descendant keeps hover active without inflating/leaking dragDepth
+    // - moving outside currentTarget (or leaving viewport where relatedTarget is null)
+    //   immediately resets dragDepth to 0 so the UI never stays falsely highlighted!
+    if (cur && typeof cur.contains === 'function') {
+      if (rel && cur.contains(rel)) {
+        return getState();
+      }
+      dragDepth = 0;
+      isDragOver = false;
+      return getState();
+    }
+    // For window/synthetic events without .contains():
+    // leaving the browser window emits relatedTarget === null -> clear immediately.
+    if (event && 'relatedTarget' in event && rel === null) {
+      dragDepth = 0;
+      isDragOver = false;
       return getState();
     }
     dragDepth = Math.max(0, dragDepth - 1);
