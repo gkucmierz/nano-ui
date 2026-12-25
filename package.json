@@ -1,6 +1,6 @@
 {
   "name": "@gkucmierz/nano-ui",
-  "version": "1.8.43",
+  "version": "1.8.44",
   "license": "ISC",
   "author": "Grzegorz Kućmierz",
   "description": "High-performance, minimal footprint Vue 3 UI library, interactive 3D charts, and directives.",
@@ -54,6 +54,9 @@
   },
   "peerDependencies": {
     "vue": "^3.0.0"
+  },
+  "dependencies": {
+    "@gkucmierz/key-controller": "^1.2.0"
   },
   "devDependencies": {
     "@gkucmierz/analytics": "^1.0.1",
