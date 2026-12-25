@@ -267,6 +267,8 @@ import {
 } from './utils/unixTree.js';
 import {
   DROPZONE_MODES,
+  DROPZONE_TARGET_MODES,
+  resolveDropzoneTarget,
   classifyMediaFile,
   inspectDataTransferMedia,
   formatDropzoneBytes,
@@ -822,6 +824,8 @@ export {
   NanoCollapsible as NanoAccordion,
   NanoDropzone,
   DROPZONE_MODES,
+  DROPZONE_TARGET_MODES,
+  resolveDropzoneTarget,
   classifyMediaFile,
   inspectDataTransferMedia,
   formatDropzoneBytes,
