@@ -13,7 +13,7 @@ import {
   isTopMostModal,
 } from '../utils/modalStack.js';
 import { normalizeModalProcessState } from '../utils/modalProcess.js';
-import { extractFeatureTitleSlug, clampModalGeometryBox } from '../utils/modalGeometry.js';
+import { extractFeatureTitleSlug, clampModalGeometryBox, resolveLayoutViewport } from '../utils/modalGeometry.js';
 import {
   clampFloatingBox2D,
   createFloatingPositionScheduler,
@@ -359,10 +359,10 @@ const stopResize = () => {
 };
 
 function clampScalarBox(box, measuredRect = null) {
-  const vw =
-    (is(globalThis.window, Object) && (window.visualViewport?.width || window.innerWidth)) || 1280;
-  const vh =
-    (is(globalThis.window, Object) && (window.visualViewport?.height || window.innerHeight)) || 800;
+  const { width: vw, height: vh } = resolveLayoutViewport(globalThis.window, {
+    width: 1280,
+    height: 800,
+  });
   const fallbackW =
     measuredRect && Number.isFinite(measuredRect.width) && measuredRect.width > 0
       ? Math.round(measuredRect.width)
@@ -597,7 +597,6 @@ watch(isVisible, async (newVal, oldVal) => {
     if (is(globalThis.window, Object)) {
       window.addEventListener('keydown', onGlobalKeyDown, { capture: true });
       window.addEventListener('resize', onModalWindowResize, { passive: true });
-      window.visualViewport?.addEventListener?.('resize', onModalWindowResize, { passive: true });
     }
     await nextTick();
     // Re-clamp against real rendered DOM dimensions (fixes auto-height modals restored from larger screens)
@@ -619,7 +618,6 @@ watch(isVisible, async (newVal, oldVal) => {
     if (is(globalThis.window, Object)) {
       window.removeEventListener('keydown', onGlobalKeyDown, { capture: true });
       window.removeEventListener('resize', onModalWindowResize);
-      window.visualViewport?.removeEventListener?.('resize', onModalWindowResize);
     }
     stopDrag();
     stopResize();
@@ -636,7 +634,6 @@ onUnmounted(() => {
   if (is(globalThis.window, Object)) {
     window.removeEventListener('keydown', onGlobalKeyDown, { capture: true });
     window.removeEventListener('resize', onModalWindowResize);
-    window.visualViewport?.removeEventListener?.('resize', onModalWindowResize);
   }
   stopDrag();
   stopResize();
