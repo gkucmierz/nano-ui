@@ -177,6 +177,19 @@ function handleExternalDragOver(e) {
 function handleExternalDragLeave(e) {
   if (props.disabled) return;
   e.preventDefault();
+  const win = globalThis.window;
+  if (
+    boundTarget === win &&
+    win &&
+    (e.relatedTarget === null ||
+      e.clientX <= 0 ||
+      e.clientY <= 0 ||
+      e.clientX >= win.innerWidth ||
+      e.clientY >= win.innerHeight)
+  ) {
+    syncState(machine.reset());
+    return;
+  }
   syncState(machine.onDragLeave(e), e);
 }
 
