@@ -8,6 +8,8 @@
  * Shares the global singleton via `Symbol.for('@gkucmierz/key-controller.global')`.
  */
 
+import { is, isCallable } from './type.js';
+
 export const NON_TEXT_INPUT_TYPES = new Set([
   'checkbox',
   'radio',
@@ -24,7 +26,7 @@ export const NON_TEXT_INPUT_TYPES = new Set([
 const ARROW_KEYS = new Set(['arrowleft', 'arrowright', 'arrowup', 'arrowdown']);
 
 export const isEditableTextTarget = (target) => {
-  if (!target || typeof target !== 'object') return false;
+  if (!is(target, Object)) return false;
   if (target.isContentEditable || target.contentEditable === 'true') return true;
 
   const tag = String(target.tagName || '').toUpperCase();
@@ -39,17 +41,39 @@ export const isEditableTextTarget = (target) => {
   return false;
 };
 
+const NATIVE_SPACE_ROLES = new Set([
+  'button',
+  'switch',
+  'checkbox',
+  'option',
+  'radio',
+  'tab',
+  'menuitem',
+  'gridcell',
+]);
+
+const NATIVE_SPACE_ANCESTOR_SELECTOR = [
+  'button',
+  'a[href]',
+  'summary',
+  ...[...NATIVE_SPACE_ROLES].map((r) => `[role="${r}"]`),
+].join(', ');
+
 export const isNativeControlConflict = (target, normalizedKey) => {
-  if (!target || typeof target !== 'object') return false;
+  if (!is(target, Object)) return false;
   const tag = String(target.tagName || '').toUpperCase();
   const type = tag === 'INPUT' ? String(target.type || '').toLowerCase() : '';
-  const role =
-    typeof target.getAttribute === 'function' ? String(target.getAttribute('role') || '') : '';
+  const role = isCallable(target.getAttribute)
+    ? String(target.getAttribute('role') || '').toLowerCase()
+    : '';
 
   if (normalizedKey === ' ' || normalizedKey === 'space' || normalizedKey === 'enter') {
     if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
-    if (tag === 'INPUT' && NON_TEXT_INPUT_TYPES.has(type)) return true;
-    if (role === 'button' || role === 'switch' || role === 'checkbox') return true;
+    if (tag === 'INPUT' && NON_TEXT_INPUT_TYPES.has(type) && type !== 'range') return true;
+    if (NATIVE_SPACE_ROLES.has(role)) return true;
+    if (isCallable(target.closest) && target.closest(NATIVE_SPACE_ANCESTOR_SELECTOR)) {
+      return true;
+    }
   }
 
   if (ARROW_KEYS.has(normalizedKey)) {
@@ -62,7 +86,9 @@ export const isNativeControlConflict = (target, normalizedKey) => {
 };
 
 const normalizeKeyName = (rawKey) => {
-  const k = String(rawKey || '').trim().toLowerCase();
+  const rawStr = String(rawKey ?? '');
+  if (rawStr === ' ') return ' ';
+  const k = rawStr.trim().toLowerCase();
   if (k === 'space' || k === 'spacebar') return ' ';
   if (k === 'esc') return 'escape';
   if (k === 'left') return 'arrowleft';
@@ -81,9 +107,13 @@ const sameHeldKeys = (a, b) => {
 };
 
 export const parseKeyCombo = (combo) => {
-  const raw = String(combo || '').trim();
-  if (raw === '+' || raw === ' ') {
-    return { key: raw, shift: false, ctrl: false, alt: false, meta: false, heldKeys: [] };
+  const rawStr = String(combo ?? '');
+  if (rawStr === ' ') {
+    return { key: ' ', shift: false, ctrl: false, alt: false, meta: false, heldKeys: [] };
+  }
+  const raw = rawStr.trim();
+  if (raw === '+') {
+    return { key: '+', shift: false, ctrl: false, alt: false, meta: false, heldKeys: [] };
   }
 
   const parts = raw
