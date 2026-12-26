@@ -10,6 +10,7 @@ import {
   DEFAULT_FLOATING_EDGE_MARGIN_PX,
 } from '../utils/selectPositioning.js';
 import { playNanoUiSound } from '../utils/sound-controller.js';
+import { hideTooltip } from '../composables/useTooltip.js';
 import { is } from '../utils/type.js';
 
 const normalizeSearchText = (str) => {
@@ -462,6 +463,7 @@ function detachViewportListeners() {
 
 function openDropdown() {
   if (props.disabled) return;
+  hideTooltip();
   isOpen.value = true;
   if (!props.persistSearch) {
     filterText.value = '';
