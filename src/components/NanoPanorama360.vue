@@ -1336,9 +1336,9 @@ defineExpose({
 }
 
 .np360-title-text {
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
   height: 32px;
+  line-height: 30px;
   padding: 0 10px;
   box-sizing: border-box;
   border-radius: 8px;
