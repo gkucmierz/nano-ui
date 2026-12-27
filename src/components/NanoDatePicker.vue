@@ -534,7 +534,8 @@ onUnmounted(() => {
   --ndp-muted: var(--nano-text-muted, var(--text-muted, #94a3b8));
   position: relative;
   display: inline-flex;
-  min-width: 248px;
+  min-width: min(248px, 100%);
+  max-width: 100%;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -587,6 +588,9 @@ onUnmounted(() => {
 
 .ndp-trigger {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -638,6 +642,7 @@ onUnmounted(() => {
 
 .ndp-value {
   flex: 1;
+  min-width: 0;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
@@ -647,6 +652,7 @@ onUnmounted(() => {
 
 .ndp-placeholder {
   flex: 1;
+  min-width: 0;
   text-align: left;
   color: var(--ndp-muted);
   white-space: nowrap;
