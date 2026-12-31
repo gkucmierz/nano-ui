@@ -590,6 +590,13 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.nano-lang-picker :is(button, span, kbd, svg) {
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .nano-lang-trigger {
@@ -676,15 +683,18 @@ defineExpose({
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-weight: 700;
   line-height: 1;
-  background: rgba(15, 23, 42, 0.52);
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+  background: var(--nano-bg-kbd, color-mix(in srgb, var(--nano-bg-card, #0f172a) 62%, transparent));
+  border: 1px solid var(--nano-border-card, rgba(148, 163, 184, 0.24));
   color: var(--nano-text-muted, #94a3b8);
 }
 
 .nano-lang-picker.is-light .nano-lang-kbd {
-  background: #e2e8f0;
-  border-color: rgba(15, 23, 42, 0.16);
-  color: #334155;
+  background: var(--nano-bg-kbd, color-mix(in srgb, var(--nano-text-main, #0f172a) 8%, transparent));
+  border-color: var(--nano-border-card, rgba(15, 23, 42, 0.16));
+  color: var(--nano-text-muted, #334155);
 }
 
 @media (max-width: 768px) {
@@ -708,23 +718,23 @@ defineExpose({
   box-sizing: border-box;
   border-radius: 14px;
   padding: 8px;
-  background: #0f172a;
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: var(--nano-bg-card, #0f172a);
+  border: 1px solid var(--nano-border-card, rgba(148, 163, 184, 0.28));
   box-shadow:
     0 18px 42px rgba(2, 6, 23, 0.62),
     0 4px 12px rgba(2, 6, 23, 0.35);
-  color: #f1f5f9;
+  color: var(--nano-text-main, #f1f5f9);
   user-select: none;
   -webkit-user-select: none;
 }
 
 .nano-lang-panel.is-light {
-  background: #ffffff;
-  border-color: rgba(15, 23, 42, 0.16);
+  background: var(--nano-bg-card, #ffffff);
+  border-color: var(--nano-border-card, rgba(15, 23, 42, 0.16));
   box-shadow:
     0 18px 40px rgba(15, 23, 42, 0.16),
     0 4px 12px rgba(15, 23, 42, 0.08);
-  color: #0f172a;
+  color: var(--nano-text-main, #0f172a);
 }
 
 .nano-lang-panel.is-desktop-matrix {
