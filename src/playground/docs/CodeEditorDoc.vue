@@ -17,6 +17,7 @@ import {
   sqlParser,
   yamlParser,
   goParser,
+  kotlinParser,
   dockerfileParser,
   nanosoundParser,
   NANOSOUND_COMPLETIONS,
@@ -56,6 +57,7 @@ const extraParsers = [
   sqlParser,
   yamlParser,
   goParser,
+  kotlinParser,
   dockerfileParser,
   nanosoundParser,
   glslParser,
@@ -338,6 +340,21 @@ func VerifyStreamSignature(payload, sig, secret string) bool {
   mac.Write([]byte(payload))
   expected := hex.EncodeToString(mac.Sum(nil))
   return hmac.Equal([]byte(expected), []byte(sig))
+}`,
+  },
+  kotlin: {
+    filePath: 'src/main/kotlin/BridgeHost.kt',
+    badge: 'Modular',
+    importPath: '@gkucmierz/nano-ui/parsers/kotlin',
+    code: `package io.github.example.bridge
+
+data class PairingInfo(val lanUrl: String, val relayUrl: String, val room: String)
+
+class BridgeHost(private val relayUrl: String) {
+  fun start(port: Int = 48712): PairingInfo {
+    val lanUrl = "http://192.168.1.42:$port"
+    return PairingInfo(lanUrl = lanUrl, relayUrl = relayUrl, room = "ab12cd34")
+  }
 }`,
   },
   yaml: {
