@@ -175,6 +175,7 @@ export default defineConfig(({ mode }) => {
             'parsers/sql': resolve(__dirname, 'src/parsers/sql.js'),
             'parsers/yaml': resolve(__dirname, 'src/parsers/yaml.js'),
             'parsers/go': resolve(__dirname, 'src/parsers/go.js'),
+            'parsers/kotlin': resolve(__dirname, 'src/parsers/kotlin.js'),
             'parsers/dockerfile': resolve(__dirname, 'src/parsers/dockerfile.js'),
             'parsers/diff': resolve(__dirname, 'src/parsers/diff.js'),
             'parsers/api': resolve(__dirname, 'src/parsers/api.js'),
