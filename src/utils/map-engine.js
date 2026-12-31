@@ -4,6 +4,8 @@
  * cartographic scale bar, compass bearing rotation, and GPS polyline geometry engine.
  */
 
+import { is } from './type.js';
+
 export const DEFAULT_MAP_LAYERS = [
   {
     id: 'osm-dark',
@@ -12,7 +14,9 @@ export const DEFAULT_MAP_LAYERS = [
     subdomains: 'abc',
     maxNativeZoom: 19,
     maxZoom: 19,
-    darkFilter: true
+    darkFilter: true,
+    corsEnabled: true,
+    requiresCorsProxy: false
   },
   {
     id: 'osm-standard',
@@ -21,7 +25,9 @@ export const DEFAULT_MAP_LAYERS = [
     subdomains: 'abc',
     maxNativeZoom: 19,
     maxZoom: 19,
-    darkFilter: false
+    darkFilter: false,
+    corsEnabled: true,
+    requiresCorsProxy: false
   },
   {
     id: 'esri-topo',
@@ -29,7 +35,9 @@ export const DEFAULT_MAP_LAYERS = [
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
     maxNativeZoom: 19,
     maxZoom: 19,
-    darkFilter: false
+    darkFilter: false,
+    corsEnabled: true,
+    requiresCorsProxy: false
   },
   {
     id: 'esri-street',
@@ -37,7 +45,9 @@ export const DEFAULT_MAP_LAYERS = [
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
     maxNativeZoom: 19,
     maxZoom: 19,
-    darkFilter: false
+    darkFilter: false,
+    corsEnabled: true,
+    requiresCorsProxy: false
   },
   {
     id: 'esri-satellite',
@@ -45,7 +55,9 @@ export const DEFAULT_MAP_LAYERS = [
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     maxNativeZoom: 18,
     maxZoom: 19,
-    darkFilter: false
+    darkFilter: false,
+    corsEnabled: true,
+    requiresCorsProxy: false
   },
   {
     id: 'google-hybrid',
@@ -53,7 +65,9 @@ export const DEFAULT_MAP_LAYERS = [
     url: 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
     maxNativeZoom: 20,
     maxZoom: 20,
-    darkFilter: false
+    darkFilter: false,
+    corsEnabled: false,
+    requiresCorsProxy: true
   },
   {
     id: 'google-roadmap',
@@ -61,7 +75,9 @@ export const DEFAULT_MAP_LAYERS = [
     url: 'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
     maxNativeZoom: 20,
     maxZoom: 20,
-    darkFilter: false
+    darkFilter: false,
+    corsEnabled: false,
+    requiresCorsProxy: true
   },
   {
     id: 'google-terrain',
@@ -69,7 +85,9 @@ export const DEFAULT_MAP_LAYERS = [
     url: 'https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}',
     maxNativeZoom: 20,
     maxZoom: 20,
-    darkFilter: false
+    darkFilter: false,
+    corsEnabled: false,
+    requiresCorsProxy: true
   },
   {
     id: 'opentopomap',
@@ -78,7 +96,9 @@ export const DEFAULT_MAP_LAYERS = [
     subdomains: 'abc',
     maxNativeZoom: 17,
     maxZoom: 17,
-    darkFilter: false
+    darkFilter: false,
+    corsEnabled: true,
+    requiresCorsProxy: false
   }
 ];
 
@@ -101,21 +121,127 @@ export function normalizeLongitude(lon) {
   return ((((n + 180) % 360) + 360) % 360) - 180;
 }
 
+export function normalizeBearing(deg) {
+  const norm = ((((Number(deg) || 0) % 360) + 540) % 360) - 180;
+  return Math.abs(norm) < 0.2 ? 0 : Number(norm.toFixed(1));
+}
+
+export function shortestAngleDelta(fromDeg, toDeg) {
+  const a = Number(fromDeg) || 0;
+  const b = Number(toDeg) || 0;
+  return ((((b - a) % 360) + 540) % 360) - 180;
+}
+
 export function getMapLayerById(layerId, layers = DEFAULT_MAP_LAYERS) {
   const list = Array.isArray(layers) && layers.length > 0 ? layers : DEFAULT_MAP_LAYERS;
   return list.find((l) => l.id === layerId) || list[0];
 }
 
-export function resolveTileUrl(layer, { z, x, y }) {
+/**
+ * Returns `true` if the tile layer serves open CORS headers (`Access-Control-Allow-Origin: *`)
+ * and can be fetched directly inside Web Workers / `OffscreenCanvas` without a proxy.
+ */
+export function isLayerCorsCompatible(layer) {
+  if (!layer || !is(layer, 'object')) return true;
+  if (layer.requiresCorsProxy === true || layer.corsEnabled === false) return false;
+  return true;
+}
+
+/**
+ * Formats an upstream tile URL through a caller-supplied CORS proxy endpoint.
+ * Supports `{url}` template placeholder, trailing `?`/`=` query prefix, or base URL (`?url=`).
+ * Rejects non-http(s) proxy URLs safely.
+ */
+export function applyCorsProxyUrl(rawUrl, corsProxyUrl = '') {
+  const target = String(rawUrl || '').trim();
+  const proxy = String(corsProxyUrl || '').trim();
+  if (!target || !proxy) return target;
+  if (!/^https?:\/\//i.test(proxy)) return target;
+
+  const encoded = encodeURIComponent(target);
+  if (proxy.includes('{url}')) {
+    return proxy.replace(/\{url\}/g, encoded);
+  }
+  if (proxy.endsWith('=') || proxy.endsWith('?')) {
+    return `${proxy}${encoded}`;
+  }
+  const sep = proxy.includes('?') ? '&' : '?';
+  return `${proxy}${sep}url=${encoded}`;
+}
+
+/**
+ * Resolves the effective layer catalog for both DOM and Canvas/Worker renderers:
+ * - When `corsOnly` is `true` and no `corsProxyUrl` is provided, filters out layers flagged
+ *   with `requiresCorsProxy: true` so every visible layer works natively inside a Web Worker.
+ * - When `corsProxyUrl` is provided, keeps all layers and marks non-CORS layers with `useCorsProxy: true`.
+ */
+export function resolveEffectiveMapLayers(
+  layers = DEFAULT_MAP_LAYERS,
+  { corsOnly = false, corsProxyUrl = '' } = {}
+) {
+  const source = Array.isArray(layers) && layers.length > 0 ? layers : DEFAULT_MAP_LAYERS;
+  const hasProxy = /^https?:\/\//i.test(String(corsProxyUrl || '').trim());
+
+  const filtered = corsOnly && !hasProxy
+    ? source.filter((layer) => isLayerCorsCompatible(layer))
+    : source;
+
+  const finalList = filtered.length > 0 ? filtered : source;
+  return finalList.map((layer) => {
+    const corsEnabled = isLayerCorsCompatible(layer);
+    const requiresCorsProxy = !corsEnabled;
+    return {
+      ...layer,
+      corsEnabled,
+      requiresCorsProxy,
+      useCorsProxy: requiresCorsProxy && hasProxy
+    };
+  });
+}
+
+export function resolveTileUrl(layer, { z, x, y }, options = {}) {
   const spec = layer || DEFAULT_MAP_LAYERS[0];
   const tpl = String(spec.url || '');
   const subs = String(spec.subdomains || 'abc');
   const sub = subs[Math.abs(x + y) % Math.max(1, subs.length)] || 'a';
-  return tpl
+  const rawUrl = tpl
     .replace('{s}', sub)
     .replace('{z}', String(z))
     .replace('{x}', String(x))
     .replace('{y}', String(y));
+
+  const proxy = String(options?.corsProxyUrl || '').trim();
+  const shouldProxy = Boolean(proxy) && (options?.forceCorsProxy === true || !isLayerCorsCompatible(spec));
+  return shouldProxy ? applyCorsProxyUrl(rawUrl, proxy) : rawUrl;
+}
+
+/**
+ * Projects [lat, lon] to normalized Web Mercator coordinates { nx, ny } in [0..1] (zoom-independent).
+ * Pre-computing this once per polyline/polygon eliminates all Math.log / Math.sin calls during zoom/pan.
+ */
+export function latLonToNormMercator(lat, lon) {
+  const clampedLat = clampLatitude(lat);
+  const normLon = normalizeLongitude(lon);
+  const nx = (normLon + 180) / 360;
+  const sinLat = Math.sin((clampedLat * Math.PI) / 180);
+  const ny = 0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI);
+  return { nx, ny };
+}
+
+/**
+ * Packs a coordinate array into a flat interleaved Float64Array [nx0, ny0, nx1, ny1, ...]
+ * for zero-allocation, O(N) affine projection on every zoom/pan frame.
+ */
+export function projectCoordsToNormMercator(coords = []) {
+  if (!Array.isArray(coords) || coords.length === 0) return new Float64Array(0);
+  const tmp = [];
+  for (let i = 0; i < coords.length; i += 1) {
+    const pair = normalizeCoordPair(coords[i]);
+    if (!pair) continue;
+    const { nx, ny } = latLonToNormMercator(pair[0], pair[1]);
+    tmp.push(nx, ny);
+  }
+  return Float64Array.from(tmp);
 }
 
 /**
@@ -203,7 +329,9 @@ export function buildVisibleTileGrid({
   height = 320,
   layer = DEFAULT_MAP_LAYERS[0],
   buffer = 1,
-  tileSize = 256
+  tileSize = 256,
+  corsProxyUrl = '',
+  forceCorsProxy = false
 } = {}) {
   const maxNative = layer?.maxNativeZoom || 19;
   const tileZoom = Math.max(1, Math.min(maxNative, Math.round(Number(zoom) || 13)));
@@ -223,11 +351,14 @@ export function buildVisibleTileGrid({
   const minTileY = Math.max(0, Math.floor(minWorldY / tileSize) - buffer);
   const maxTileY = Math.min(numTiles - 1, Math.floor(maxWorldY / tileSize) + buffer);
 
+  const corsEnabled = isLayerCorsCompatible(layer);
+  const requiresCorsProxy = !corsEnabled;
+
   const tiles = [];
   for (let ty = minTileY; ty <= maxTileY; ty++) {
     for (let tx = minTileX; tx <= maxTileX; tx++) {
       const wrappedX = ((tx % numTiles) + numTiles) % numTiles;
-      const url = resolveTileUrl(layer, { z: tileZoom, x: wrappedX, y: ty });
+      const url = resolveTileUrl(layer, { z: tileZoom, x: wrappedX, y: ty }, { corsProxyUrl, forceCorsProxy });
       const offsetX = (tx * tileSize - centerWorld.x) * zoomScale;
       const offsetY = (ty * tileSize - centerWorld.y) * zoomScale;
       const scaledSize = tileSize * zoomScale;
@@ -240,9 +371,11 @@ export function buildVisibleTileGrid({
         rawTx: tx,
         y: ty,
         url,
+        corsEnabled,
+        requiresCorsProxy,
         left: width / 2 + offsetX,
         top: height / 2 + offsetY,
-        size: scaledSize + 0.65
+        size: scaledSize + 0.85
       });
     }
   }
@@ -382,7 +515,7 @@ function normalizeCoordPair(pt) {
       return [lat, lon];
     }
   }
-  if (pt && typeof pt === 'object') {
+  if (pt && is(pt, 'object')) {
     const rawLat = pt.lat ?? pt.latitude;
     const rawLon = pt.lon ?? pt.lng ?? pt.longitude;
     const lat = Number(rawLat);
@@ -418,7 +551,7 @@ export function normalizeGeoPoint(input, separateLat = null, separateLon = null)
     }
   }
 
-  if (input && typeof input === 'object' && !Array.isArray(input)) {
+  if (input && is(input, 'object') && !Array.isArray(input)) {
     const rawLat = input.lat ?? input.latitude;
     const rawLon = input.lon ?? input.lng ?? input.longitude;
     const lat = Number(rawLat);
@@ -647,7 +780,7 @@ export function normalizeMapPolygons(polygons = [], geojson = null) {
   };
 
   const pushGeoJsonGeometry = (geom, props = {}, fallbackId = 'geojson') => {
-    if (!geom || typeof geom !== 'object') return;
+    if (!geom || !is(geom, 'object')) return;
     const strokeColor = props.stroke || props.color || '#38bdf8';
     const fillColor = props.fill || props.fillColor || strokeColor;
     const fillOpacity = Number.isFinite(Number(props['fill-opacity'] ?? props.fillOpacity))
@@ -698,7 +831,7 @@ export function normalizeMapPolygons(polygons = [], geojson = null) {
   };
 
   const walkGeoJson = (node, idx = 0) => {
-    if (!node || typeof node !== 'object') return;
+    if (!node || !is(node, 'object')) return;
     if (Array.isArray(node)) {
       node.forEach((item, i) => walkGeoJson(item, i));
       return;
