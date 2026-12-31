@@ -98,6 +98,7 @@ import NuMaskedInput from './components/NuMaskedInput.vue';
 import NuPinInput from './components/NuPinInput.vue';
 import NanoGlobe from './components/NanoGlobe.vue';
 import NanoMap from './components/NanoMap.vue';
+import NanoMapCanvas from './components/NanoMapCanvas.vue';
 import NanoKnob from './components/NanoKnob.vue';
 import NanoSelect from './components/NanoSelect.vue';
 import NanoTrendChart from './components/NanoTrendChart.vue';
@@ -407,9 +408,14 @@ import {
   DEFAULT_MAP_LAYERS,
   MAP_LAYERS,
   getMapLayerById,
+  isLayerCorsCompatible,
+  applyCorsProxyUrl,
+  resolveEffectiveMapLayers,
   resolveTileUrl,
   clampLatitude,
   normalizeLongitude,
+  latLonToNormMercator,
+  projectCoordsToNormMercator,
   latLonToWorldPixel,
   worldPixelToLatLon,
   latLonToViewportPoint,
@@ -425,6 +431,11 @@ import {
   normalizeGeoPoint,
   normalizeMapPolygons,
 } from './utils/map-engine.js';
+import {
+  MAP_TILE_WORKER_SOURCE,
+  isMapTileWorkerSupported,
+  createMapTileWorkerClient,
+} from './utils/map-tile-worker.js';
 import {
   registerIcons,
   getAvailableIcons,
@@ -561,6 +572,7 @@ import {
   sqlParser,
   yamlParser,
   goParser,
+  kotlinParser,
   dockerfileParser,
   diffParser,
   apiParser,
@@ -803,6 +815,7 @@ export {
   NuPinInput,
   NanoGlobe,
   NanoMap,
+  NanoMapCanvas,
   NanoKnob,
   NanoSelect,
   NanoTrendChart,
@@ -1032,9 +1045,14 @@ export {
   DEFAULT_MAP_LAYERS,
   MAP_LAYERS,
   getMapLayerById,
+  isLayerCorsCompatible,
+  applyCorsProxyUrl,
+  resolveEffectiveMapLayers,
   resolveTileUrl,
   clampLatitude,
   normalizeLongitude,
+  latLonToNormMercator,
+  projectCoordsToNormMercator,
   latLonToWorldPixel,
   worldPixelToLatLon,
   latLonToViewportPoint,
@@ -1049,6 +1067,9 @@ export {
   evaluatePolylineCursor,
   normalizeGeoPoint,
   normalizeMapPolygons,
+  MAP_TILE_WORKER_SOURCE,
+  isMapTileWorkerSupported,
+  createMapTileWorkerClient,
   registerIcons,
   getAvailableIcons,
   isIconColorable,
@@ -1164,6 +1185,7 @@ export {
   sqlParser,
   yamlParser,
   goParser,
+  kotlinParser,
   dockerfileParser,
   diffParser,
   apiParser,
@@ -1378,6 +1400,7 @@ export default {
     app.component(`${cp}NuPinInput`, NuPinInput);
     app.component(`${cp}NanoGlobe`, NanoGlobe);
     app.component(`${cp}NanoMap`, NanoMap);
+    app.component(`${cp}NanoMapCanvas`, NanoMapCanvas);
     app.component(`${cp}NanoKnob`, NanoKnob);
     app.component(`${cp}NanoSelect`, NanoSelect);
     app.component(`${cp}NanoTrendChart`, NanoTrendChart);

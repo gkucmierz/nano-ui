@@ -10,6 +10,7 @@ import { pythonParser } from './python.js';
 import { sqlParser } from './sql.js';
 import { yamlParser } from './yaml.js';
 import { goParser } from './go.js';
+import { kotlinParser } from './kotlin.js';
 import { dockerfileParser } from './dockerfile.js';
 import { diffParser } from './diff.js';
 import { apiParser } from './api.js';
@@ -42,6 +43,7 @@ export const EXTRA_PARSERS = [
   sqlParser,
   yamlParser,
   goParser,
+  kotlinParser,
   dockerfileParser,
 ];
 
@@ -72,6 +74,9 @@ export const PARSER_MAP = {
   yaml: yamlParser,
   yml: yamlParser,
   go: goParser,
+  kotlin: kotlinParser,
+  kt: kotlinParser,
+  kts: kotlinParser,
   dockerfile: dockerfileParser,
   docker: dockerfileParser,
   diff: diffParser,
@@ -116,6 +121,7 @@ export {
   sqlParser,
   yamlParser,
   goParser,
+  kotlinParser,
   dockerfileParser,
   diffParser,
   apiParser,
