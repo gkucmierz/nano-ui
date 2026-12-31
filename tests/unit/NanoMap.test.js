@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_MAP_LAYERS,
   getMapLayerById,
+  isLayerCorsCompatible,
+  applyCorsProxyUrl,
+  resolveEffectiveMapLayers,
   resolveTileUrl,
+  latLonToNormMercator,
+  projectCoordsToNormMercator,
   latLonToWorldPixel,
   worldPixelToLatLon,
   latLonToViewportPoint,
@@ -15,8 +20,14 @@ import {
   computeFitBoundsView,
   evaluatePolylineCursor,
   normalizeGeoPoint,
-  normalizeMapPolygons
+  normalizeMapPolygons,
+  normalizeBearing,
+  shortestAngleDelta
 } from '../../src/utils/map-engine.js';
+import {
+  MAP_TILE_WORKER_SOURCE,
+  createMapTileWorkerClient
+} from '../../src/utils/map-tile-worker.js';
 import { BUILTIN_ICONS } from '../../src/icons/index.js';
 
 describe('NanoMap & map-engine utilities', () => {
@@ -198,5 +209,112 @@ describe('NanoMap & map-engine utilities', () => {
     for (const iconName of ['map', 'compass', 'locate-fixed', 'plus', 'minus', 'layers']) {
       assert.ok(BUILTIN_ICONS[iconName], `Icon "${iconName}" should be registered in BUILTIN_ICONS`);
     }
+  });
+
+  test('DEFAULT_MAP_LAYERS should flag CORS-compatible vs proxy-requiring tile providers accurately', () => {
+    for (const id of ['osm-dark', 'osm-standard', 'esri-topo', 'esri-street', 'esri-satellite', 'opentopomap']) {
+      const layer = getMapLayerById(id);
+      assert.equal(layer.corsEnabled, true, `${id} should be corsEnabled`);
+      assert.equal(layer.requiresCorsProxy, false, `${id} should not require CORS proxy`);
+      assert.equal(isLayerCorsCompatible(layer), true);
+    }
+
+    for (const id of ['google-hybrid', 'google-roadmap', 'google-terrain']) {
+      const layer = getMapLayerById(id);
+      assert.equal(layer.corsEnabled, false, `${id} should be corsEnabled=false`);
+      assert.equal(layer.requiresCorsProxy, true, `${id} should require CORS proxy`);
+      assert.equal(isLayerCorsCompatible(layer), false);
+    }
+  });
+
+  test('resolveEffectiveMapLayers should filter non-CORS layers when corsOnly=true and keep+proxy them when corsProxyUrl is provided', () => {
+    const filtered = resolveEffectiveMapLayers(DEFAULT_MAP_LAYERS, { corsOnly: true });
+    assert.equal(filtered.length, 6);
+    assert.ok(filtered.every((l) => l.corsEnabled === true && l.requiresCorsProxy === false));
+
+    const proxied = resolveEffectiveMapLayers(DEFAULT_MAP_LAYERS, {
+      corsOnly: true,
+      corsProxyUrl: 'https://proxy.example.com/?url={url}'
+    });
+    assert.equal(proxied.length, 9);
+    assert.equal(proxied.find((l) => l.id === 'osm-dark').useCorsProxy, false);
+    assert.equal(proxied.find((l) => l.id === 'google-hybrid').useCorsProxy, true);
+  });
+
+  test('applyCorsProxyUrl and resolveTileUrl should route only requiresCorsProxy layers through caller proxy and reject unsafe schemes', () => {
+    const googleLayer = getMapLayerById('google-hybrid');
+    const osmLayer = getMapLayerById('osm-dark');
+    const proxyTpl = 'https://proxy.example.com/fetch?url={url}';
+
+    const osmUrl = resolveTileUrl(osmLayer, { z: 12, x: 2250, y: 1380 }, { corsProxyUrl: proxyTpl });
+    assert.match(osmUrl, /^https:\/\/[abc]\.tile\.openstreetmap\.org\//);
+
+    const googleUrl = resolveTileUrl(googleLayer, { z: 12, x: 2250, y: 1380 }, { corsProxyUrl: proxyTpl });
+    assert.ok(googleUrl.startsWith('https://proxy.example.com/fetch?url=https%3A%2F%2Fmt1.google.com'));
+
+    assert.equal(
+      applyCorsProxyUrl('https://mt1.google.com/tile', 'javascript:alert(1)'),
+      'https://mt1.google.com/tile'
+    );
+  });
+
+  test('latLonToNormMercator & projectCoordsToNormMercator pack zoom-independent Mercator coordinates cleanly', () => {
+    const norm = latLonToNormMercator(50.2991, 18.6749);
+    assert.ok(norm.nx > 0.5 && norm.nx < 0.6);
+    assert.ok(norm.ny > 0.3 && norm.ny < 0.4);
+
+    const packed = projectCoordsToNormMercator([
+      [50.2945, 18.6658],
+      { lat: 50.2782, lon: 18.9214 }
+    ]);
+    assert.ok(packed instanceof Float64Array);
+    assert.equal(packed.length, 4);
+  });
+
+  test('map-tile-worker source is pure (no raw typeof) and gracefully degrades outside browsers', () => {
+    assert.ok(!/\btypeof\b/.test(MAP_TILE_WORKER_SOURCE));
+    const client = createMapTileWorkerClient();
+    assert.equal(client.active, false);
+    assert.equal(client.requestTile('k', 'https://tile.openstreetmap.org/0/0/0.png'), false);
+    client.dispose();
+  });
+
+  test('normalizeBearing and shortestAngleDelta wrap across ±180° seam cleanly for kinetic animations', () => {
+    assert.equal(normalizeBearing(0.1), 0);
+    assert.equal(normalizeBearing(360), 0);
+    assert.equal(normalizeBearing(270), -90);
+    assert.equal(normalizeBearing(-225), 135);
+    assert.equal(shortestAngleDelta(170, -170), 20);
+    assert.equal(shortestAngleDelta(-170, 170), -20);
+    assert.equal(shortestAngleDelta(45, 0), -45);
+    assert.equal(shortestAngleDelta(-45, 0), 45);
+  });
+
+  test('buildVisibleTileGrid honors forceCorsProxy for open-CORS layers when requested', () => {
+    const osmLayer = getMapLayerById('osm-dark');
+    const proxy = 'https://cors-proxy.7u.pl/?url=';
+    const directGrid = buildVisibleTileGrid({
+      centerLat: 50.2991,
+      centerLon: 18.6749,
+      zoom: 12,
+      width: 320,
+      height: 240,
+      layer: osmLayer,
+      corsProxyUrl: proxy,
+      forceCorsProxy: false
+    });
+    assert.ok(directGrid.tiles.every((t) => t.url.startsWith('https://') && t.url.includes('tile.openstreetmap.org')));
+
+    const proxiedGrid = buildVisibleTileGrid({
+      centerLat: 50.2991,
+      centerLon: 18.6749,
+      zoom: 12,
+      width: 320,
+      height: 240,
+      layer: osmLayer,
+      corsProxyUrl: proxy,
+      forceCorsProxy: true
+    });
+    assert.ok(proxiedGrid.tiles.every((t) => t.url.startsWith('https://cors-proxy.7u.pl/?url=https%3A%2F%2F')));
   });
 });
