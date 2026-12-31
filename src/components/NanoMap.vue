@@ -4,10 +4,13 @@ import NanoIcon from './NanoIcon.vue';
 import {
   DEFAULT_MAP_LAYERS,
   getMapLayerById,
+  resolveEffectiveMapLayers,
   buildVisibleTileGrid,
   projectRetainedTilesToViewport,
+  latLonToWorldPixel,
   latLonToViewportPoint,
   viewportPointToLatLon,
+  projectCoordsToNormMercator,
   computeMapScaleBar,
   computePolylineDistanceKm,
   computeFitBoundsView,
@@ -15,7 +18,9 @@ import {
   normalizeGeoPoint,
   normalizeMapPolygons,
   clampLatitude,
-  normalizeLongitude
+  normalizeLongitude,
+  normalizeBearing,
+  shortestAngleDelta
 } from '../utils/map-engine.js';
 import {
   resolveViewportStorageConfig,
@@ -163,6 +168,28 @@ const props = defineProps({
   storageKey: {
     type: String,
     default: ''
+  },
+  /**
+   * When `true` and `corsProxyUrl` is empty, filters out tile layers that lack open CORS headers.
+   */
+  corsOnly: {
+    type: Boolean,
+    default: false
+  },
+  /**
+   * Optional CORS proxy endpoint (e.g. `https://proxy.example.com/?url={url}`).
+   * Applied only to layers flagged with `requiresCorsProxy: true`.
+   */
+  corsProxyUrl: {
+    type: String,
+    default: ''
+  },
+  /**
+   * When `true` and `corsProxyUrl` is set, routes all tile layers through `corsProxyUrl`.
+   */
+  forceCorsProxy: {
+    type: Boolean,
+    default: false
   }
 });
 
@@ -272,8 +299,23 @@ watch(
 );
 
 const effectiveLayers = computed(() => {
-  return Array.isArray(props.layers) && props.layers.length > 0 ? props.layers : DEFAULT_MAP_LAYERS;
+  return resolveEffectiveMapLayers(props.layers, {
+    corsOnly: props.corsOnly,
+    corsProxyUrl: props.corsProxyUrl
+  });
 });
+
+watch(
+  effectiveLayers,
+  (list) => {
+    if (!Array.isArray(list) || list.length === 0) return;
+    if (!list.some((l) => l.id === activeLayerId.value)) {
+      activeLayerId.value = list[0].id;
+      emit('update:layer', activeLayerId.value);
+    }
+  },
+  { immediate: true }
+);
 
 const currentLayerObj = computed(() => {
   return getMapLayerById(activeLayerId.value, effectiveLayers.value);
@@ -293,6 +335,7 @@ const normalizedTracks = computed(() => {
       dashed: Boolean(t.dashed),
       progress: Number.isFinite(t.progress) ? t.progress : null,
       points: pts,
+      mercatorPts: projectCoordsToNormMercator(pts),
       distanceKm: dist
     };
   });
@@ -306,7 +349,9 @@ const tileGrid = computed(() => {
     width: viewportWidth.value,
     height: viewportHeight.value,
     layer: currentLayerObj.value,
-    buffer: 1
+    buffer: 1,
+    corsProxyUrl: props.corsProxyUrl,
+    forceCorsProxy: props.forceCorsProxy
   });
 });
 
@@ -368,23 +413,54 @@ const retainedBackdropTiles = computed(() => {
 });
 
 const projectedTracks = computed(() => {
+  const z = internalZoom.value;
+  const w = viewportWidth.value;
+  const h = viewportHeight.value;
+  const halfW = w / 2;
+  const halfH = h / 2;
+  const worldScale = 256 * Math.pow(2, z);
+  const centerWorld = latLonToWorldPixel(internalCenter.value[0], internalCenter.value[1], z, 256);
+  const offsetX = halfW - centerWorld.x;
+  const offsetY = halfH - centerWorld.y;
+  const pad = Math.max(w, h) * 0.75 + 160;
+  const minX = -pad;
+  const maxX = w + pad;
+  const minY = -pad;
+  const maxY = h + pad;
+
   const projOpts = {
     centerLat: internalCenter.value[0],
     centerLon: internalCenter.value[1],
-    zoom: internalZoom.value,
-    width: viewportWidth.value,
-    height: viewportHeight.value,
+    zoom: z,
+    width: w,
+    height: h,
     bearing: 0
   };
 
   return normalizedTracks.value.map((track) => {
-    const screenPts = track.points
-      .map((raw) => normalizeGeoPoint(raw))
-      .filter(Boolean)
-      .map((pt) => {
-        const p = latLonToViewportPoint(pt.lat, pt.lon, projOpts);
-        return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-      });
+    const buf = track.mercatorPts;
+    const screenPts = [];
+    if (buf && buf.length >= 2) {
+      let prevX = NaN;
+      let prevY = NaN;
+      let prevInside = false;
+      for (let i = 0; i < buf.length; i += 2) {
+        const x = buf[i] * worldScale + offsetX;
+        const y = buf[i + 1] * worldScale + offsetY;
+        const inside = x >= minX && x <= maxX && y >= minY && y <= maxY;
+        if (inside || prevInside) {
+          if (!prevInside && Number.isFinite(prevX)) {
+            screenPts.push(`${prevX.toFixed(1)},${prevY.toFixed(1)}`);
+          }
+          if (!screenPts.length || Math.hypot(x - prevX, y - prevY) >= 0.75 || i === buf.length - 2) {
+            screenPts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+          }
+        }
+        prevX = x;
+        prevY = y;
+        prevInside = inside;
+      }
+    }
 
     let progressPointsStr = '';
     if (track.progress !== null && track.points.length > 1) {
@@ -406,28 +482,32 @@ const projectedTracks = computed(() => {
 });
 
 const normalizedPolygons = computed(() => {
-  return normalizeMapPolygons(props.polygons, props.geojson);
+  return normalizeMapPolygons(props.polygons, props.geojson).map((poly) => ({
+    ...poly,
+    mercatorRings: poly.rings.map((ring) => projectCoordsToNormMercator(ring))
+  }));
 });
 
 const projectedPolygons = computed(() => {
-  const projOpts = {
-    centerLat: internalCenter.value[0],
-    centerLon: internalCenter.value[1],
-    zoom: internalZoom.value,
-    width: viewportWidth.value,
-    height: viewportHeight.value,
-    bearing: 0
-  };
+  const z = internalZoom.value;
+  const w = viewportWidth.value;
+  const h = viewportHeight.value;
+  const worldScale = 256 * Math.pow(2, z);
+  const centerWorld = latLonToWorldPixel(internalCenter.value[0], internalCenter.value[1], z, 256);
+  const offsetX = w / 2 - centerWorld.x;
+  const offsetY = h / 2 - centerWorld.y;
 
   return normalizedPolygons.value
     .map((poly) => {
-      const pathParts = poly.rings
-        .map((ring) => {
-          const pts = ring.map(([lat, lon]) => {
-            const p = latLonToViewportPoint(lat, lon, projOpts);
-            return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-          });
-          if (pts.length < 3) return '';
+      const pathParts = poly.mercatorRings
+        .map((buf) => {
+          if (!buf || buf.length < 6) return '';
+          const pts = [];
+          for (let i = 0; i < buf.length; i += 2) {
+            const x = buf[i] * worldScale + offsetX;
+            const y = buf[i + 1] * worldScale + offsetY;
+            pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+          }
           return `M ${pts.join(' L ')} Z`;
         })
         .filter(Boolean);
@@ -576,8 +656,121 @@ function loadViewportState() {
   return true;
 }
 
+function loadSavedLayerOnly() {
+  if (!viewportStorageConfig.value.enabled) return false;
+  const rawSaved = viewportStorageManager.readSaved();
+  const validLayerIds = effectiveLayers.value.map((l) => l.id);
+  const sanitized = sanitizeMapViewportPayload(rawSaved, {
+    minZoom: props.minZoom,
+    maxZoom: props.maxZoom,
+    validLayerIds
+  });
+  if (!sanitized || !sanitized.layerId) return false;
+  if (sanitized.layerId !== activeLayerId.value) {
+    activeLayerId.value = sanitized.layerId;
+    emit('update:layer', sanitized.layerId);
+  }
+  return true;
+}
+
 function resetViewportState() {
   return viewportStorageManager.clearSaved();
+}
+
+let cameraAnimRafId = 0;
+let cameraAnimTarget = null;
+const COMPASS_ANIM_MS = 200;
+const LOCATE_ANIM_MS = 220;
+
+function cancelCameraAnimation() {
+  if (cameraAnimRafId && isCallable(globalThis.cancelAnimationFrame)) {
+    globalThis.cancelAnimationFrame(cameraAnimRafId);
+  }
+  cameraAnimRafId = 0;
+  cameraAnimTarget = null;
+}
+
+function prefersReducedMotion() {
+  try {
+    return Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  } catch {
+    return false;
+  }
+}
+
+function animateCameraTo({ center = null, zoom = null, bearing = null, durationMs = COMPASS_ANIM_MS } = {}) {
+  const maxAllowed = Math.min(props.maxZoom, currentLayerObj.value?.maxZoom || 19);
+  const targetCenter = Array.isArray(center) && center.length >= 2
+    ? [clampLatitude(center[0]), normalizeLongitude(center[1])]
+    : [...internalCenter.value];
+  const targetZoom = Number.isFinite(zoom)
+    ? Math.max(props.minZoom, Math.min(maxAllowed, Number(zoom.toFixed(2))))
+    : internalZoom.value;
+  const targetBearing = Number.isFinite(bearing)
+    ? normalizeBearing(bearing)
+    : internalBearing.value;
+
+  const startCenter = [...internalCenter.value];
+  const startZoom = internalZoom.value;
+  const startBearing = internalBearing.value;
+  const deltaLat = targetCenter[0] - startCenter[0];
+  const deltaLon = shortestAngleDelta(startCenter[1], targetCenter[1]);
+  const deltaZoom = targetZoom - startZoom;
+  const deltaBearing = shortestAngleDelta(startBearing, targetBearing);
+
+  const hasCenterDelta = Math.abs(deltaLat) > 1e-6 || Math.abs(deltaLon) > 1e-6;
+  const hasZoomDelta = Math.abs(deltaZoom) > 1e-3;
+  const hasBearingDelta = Math.abs(deltaBearing) > 0.05;
+
+  cancelCameraAnimation();
+
+  if (
+    (!hasCenterDelta && !hasZoomDelta && !hasBearingDelta) ||
+    durationMs <= 0 ||
+    !isCallable(globalThis.requestAnimationFrame) ||
+    prefersReducedMotion()
+  ) {
+    if (center !== null || zoom !== null) {
+      setCenterAndZoom(center !== null ? targetCenter : internalCenter.value, zoom !== null ? targetZoom : internalZoom.value);
+    }
+    if (bearing !== null) {
+      setBearing(targetBearing);
+    }
+    return;
+  }
+
+  cameraAnimTarget = { center: targetCenter, zoom: targetZoom, bearing: targetBearing };
+  const nowFn = () => (globalThis.performance ? globalThis.performance.now() : Date.now());
+  const startTime = nowFn();
+
+  const step = () => {
+    const elapsed = nowFn() - startTime;
+    const t = Math.max(0, Math.min(1, elapsed / durationMs));
+    const eased = 1 - Math.pow(1 - t, 3);
+    if (hasCenterDelta || hasZoomDelta) {
+      internalCenter.value = [
+        clampLatitude(startCenter[0] + deltaLat * eased),
+        normalizeLongitude(startCenter[1] + deltaLon * eased)
+      ];
+      internalZoom.value = Math.max(props.minZoom, Math.min(maxAllowed, startZoom + deltaZoom * eased));
+    }
+    if (hasBearingDelta) {
+      internalBearing.value = normalizeBearing(startBearing + deltaBearing * eased);
+    }
+    if (t < 1) {
+      cameraAnimRafId = globalThis.requestAnimationFrame(step);
+    } else {
+      cameraAnimRafId = 0;
+      cameraAnimTarget = null;
+      if (hasCenterDelta || hasZoomDelta) {
+        setCenterAndZoom(targetCenter, targetZoom);
+      }
+      if (hasBearingDelta) {
+        setBearing(targetBearing);
+      }
+    }
+  };
+  cameraAnimRafId = globalThis.requestAnimationFrame(step);
 }
 
 function setCenterAndZoom(newCenter, newZoom) {
@@ -595,16 +788,20 @@ function setCenterAndZoom(newCenter, newZoom) {
 }
 
 function setBearing(deg) {
-  const norm = ((((Number(deg) || 0) % 360) + 540) % 360) - 180;
-  internalBearing.value = Math.abs(norm) < 0.2 ? 0 : Number(norm.toFixed(1));
+  internalBearing.value = normalizeBearing(deg);
   emit('update:bearing', internalBearing.value);
   scheduleViewportSave();
 }
 
-function syncFollowCamera(pt = effectiveGpsPoint.value) {
+function syncFollowCamera(pt = effectiveGpsPoint.value, { animate = false } = {}) {
   if (!pt) return;
   const targetZ = Math.max(internalZoom.value, 14.5);
-  setCenterAndZoom([pt.lat, pt.lon], targetZ);
+  if (animate) {
+    animateCameraTo({ center: [pt.lat, pt.lon], zoom: targetZ, durationMs: LOCATE_ANIM_MS });
+  } else {
+    cancelCameraAnimation();
+    setCenterAndZoom([pt.lat, pt.lon], targetZ);
+  }
 }
 
 function fitBoundsToTracks() {
@@ -650,12 +847,15 @@ function zoomOut() {
 }
 
 function handleCompassClick() {
-  if (Math.abs(internalBearing.value) > 0.5) {
-    setBearing(0);
+  const referenceBearing = cameraAnimTarget ? cameraAnimTarget.bearing : internalBearing.value;
+  let nextBearing;
+  if (Math.abs(referenceBearing) > 0.5) {
+    nextBearing = 0;
   } else {
     const heading = Number(effectiveGpsPoint.value?.heading);
-    setBearing(Number.isFinite(heading) && heading !== 0 ? heading : -35);
+    nextBearing = Number.isFinite(heading) && heading !== 0 ? heading : -35;
   }
+  animateCameraTo({ bearing: nextBearing, durationMs: COMPASS_ANIM_MS });
 }
 
 /**
@@ -668,7 +868,7 @@ function handleLocateClick() {
   if (resolvedPropGps.value) {
     isFollowing.value = true;
     emit('update:followGps', true);
-    syncFollowCamera(resolvedPropGps.value);
+    syncFollowCamera(resolvedPropGps.value, { animate: true });
     emit('locate', {
       lat: resolvedPropGps.value.lat,
       lon: resolvedPropGps.value.lon,
@@ -695,14 +895,18 @@ function handleLocateClick() {
         isFollowing.value = true;
         emit('update:gps', [point.lat, point.lon]);
         emit('update:followGps', true);
-        setCenterAndZoom([point.lat, point.lon], Math.max(internalZoom.value, 15));
+        animateCameraTo({
+          center: [point.lat, point.lon],
+          zoom: Math.max(internalZoom.value, 15),
+          durationMs: LOCATE_ANIM_MS
+        });
         emit('locate', point);
       },
       (err) => {
         isLocatingDevice.value = false;
         emit('locate-error', err);
         if (deviceGpsPoint.value) {
-          syncFollowCamera(deviceGpsPoint.value);
+          syncFollowCamera(deviceGpsPoint.value, { animate: true });
         } else {
           fitBoundsToTracks();
         }
@@ -723,6 +927,7 @@ function onPointerDown(e) {
   if (e.button !== 0 && e.pointerType === 'mouse') return;
   if (e.target.closest('.nano-map-hud-control') || e.target.closest('.nano-map-marker-hit')) return;
 
+  cancelCameraAnimation();
   isDragging.value = true;
   dragState = {
     pointerId: e.pointerId,
@@ -735,19 +940,20 @@ function onPointerDown(e) {
   e.currentTarget.setPointerCapture?.(e.pointerId);
 }
 
-function onPointerMove(e) {
-  if (!dragState || e.pointerId !== dragState.pointerId) return;
-  const dx = e.clientX - dragState.lastX;
-  const dy = e.clientY - dragState.lastY;
-  if (Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 3) {
-    dragState.moved = true;
-    if (isFollowing.value) {
-      isFollowing.value = false;
-      emit('update:followGps', false);
-    }
-  }
-  dragState.lastX = e.clientX;
-  dragState.lastY = e.clientY;
+let pendingDragDx = 0;
+let pendingDragDy = 0;
+let dragRafId = 0;
+let pendingWheelDelta = 0;
+let pendingWheelAnchor = null;
+let wheelRafId = 0;
+
+function flushPendingDrag() {
+  dragRafId = 0;
+  if (pendingDragDx === 0 && pendingDragDy === 0) return;
+  const dx = pendingDragDx;
+  const dy = pendingDragDy;
+  pendingDragDx = 0;
+  pendingDragDy = 0;
 
   const newCenter = viewportPointToLatLon(
     viewportWidth.value / 2 - dx,
@@ -764,8 +970,84 @@ function onPointerMove(e) {
   setCenterAndZoom([newCenter.lat, newCenter.lon], internalZoom.value);
 }
 
+function flushPendingWheel() {
+  wheelRafId = 0;
+  const step = Math.max(-1.0, Math.min(1.0, pendingWheelDelta));
+  const anchor = pendingWheelAnchor;
+  pendingWheelDelta = 0;
+  pendingWheelAnchor = null;
+  if (Math.abs(step) < 0.015) return;
+
+  const maxAllowed = Math.min(props.maxZoom, currentLayerObj.value?.maxZoom || 19);
+  const nextZoom = Math.max(props.minZoom, Math.min(maxAllowed, Number((internalZoom.value + step).toFixed(2))));
+  if (nextZoom === internalZoom.value) return;
+
+  if (anchor && viewportRef.value) {
+    const geoBefore = viewportPointToLatLon(anchor.vx, anchor.vy, {
+      centerLat: internalCenter.value[0],
+      centerLon: internalCenter.value[1],
+      zoom: internalZoom.value,
+      width: viewportWidth.value,
+      height: viewportHeight.value,
+      bearing: internalBearing.value
+    });
+    const afterCenterOffset = latLonToViewportPoint(geoBefore.lat, geoBefore.lon, {
+      centerLat: internalCenter.value[0],
+      centerLon: internalCenter.value[1],
+      zoom: nextZoom,
+      width: viewportWidth.value,
+      height: viewportHeight.value,
+      bearing: internalBearing.value
+    });
+    const shiftX = afterCenterOffset.x - anchor.vx;
+    const shiftY = afterCenterOffset.y - anchor.vy;
+    const nextCenter = viewportPointToLatLon(
+      viewportWidth.value / 2 + shiftX,
+      viewportHeight.value / 2 + shiftY,
+      {
+        centerLat: internalCenter.value[0],
+        centerLon: internalCenter.value[1],
+        zoom: nextZoom,
+        width: viewportWidth.value,
+        height: viewportHeight.value,
+        bearing: internalBearing.value
+      }
+    );
+    setCenterAndZoom([nextCenter.lat, nextCenter.lon], nextZoom);
+  } else {
+    setCenterAndZoom(internalCenter.value, nextZoom);
+  }
+}
+
+function onPointerMove(e) {
+  if (!dragState || e.pointerId !== dragState.pointerId) return;
+  const dx = e.clientX - dragState.lastX;
+  const dy = e.clientY - dragState.lastY;
+  if (Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 3) {
+    dragState.moved = true;
+    if (isFollowing.value) {
+      isFollowing.value = false;
+      emit('update:followGps', false);
+    }
+  }
+  dragState.lastX = e.clientX;
+  dragState.lastY = e.clientY;
+  pendingDragDx += dx;
+  pendingDragDy += dy;
+  if (!dragRafId && isCallable(globalThis.requestAnimationFrame)) {
+    dragRafId = globalThis.requestAnimationFrame(flushPendingDrag);
+  } else if (!isCallable(globalThis.requestAnimationFrame)) {
+    flushPendingDrag();
+  }
+}
+
 function onPointerUp(e) {
   if (!dragState || e.pointerId !== dragState.pointerId) return;
+  if (dragRafId && isCallable(globalThis.cancelAnimationFrame)) {
+    globalThis.cancelAnimationFrame(dragRafId);
+    dragRafId = 0;
+  }
+  flushPendingDrag();
   const wasMoved = dragState.moved;
   dragState = null;
   isDragging.value = false;
@@ -788,10 +1070,25 @@ function onPointerUp(e) {
 
 function onWheel(e) {
   e.preventDefault();
-  const rawDelta = -e.deltaY * 0.0035;
-  const step = Math.max(-0.5, Math.min(0.5, rawDelta));
-  if (Math.abs(step) < 0.02) return;
-  setCenterAndZoom(internalCenter.value, internalZoom.value + step);
+  cancelCameraAnimation();
+  const isPinch = Boolean(e.ctrlKey);
+  const rawDelta = -e.deltaY * (isPinch ? 0.011 : 0.0045);
+  const maxStep = isPinch ? 0.85 : 0.55;
+  const step = Math.max(-maxStep, Math.min(maxStep, rawDelta));
+  if (Math.abs(step) < 0.004) return;
+  pendingWheelDelta += step;
+  if (viewportRef.value) {
+    const rect = viewportRef.value.getBoundingClientRect();
+    pendingWheelAnchor = {
+      vx: e.clientX - rect.left,
+      vy: e.clientY - rect.top
+    };
+  }
+  if (!wheelRafId && isCallable(globalThis.requestAnimationFrame)) {
+    wheelRafId = globalThis.requestAnimationFrame(flushPendingWheel);
+  } else if (!isCallable(globalThis.requestAnimationFrame)) {
+    flushPendingWheel();
+  }
 }
 
 function handleDocumentClick(e) {
@@ -840,6 +1137,7 @@ onMounted(() => {
     resizeObserver.observe(viewportRef.value);
   }
   if (props.fitBounds === true) {
+    loadSavedLayerOnly();
     fitBoundsToTracks();
   } else {
     const restored = loadViewportState();
@@ -855,6 +1153,15 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  cancelCameraAnimation();
+  if (dragRafId && isCallable(globalThis.cancelAnimationFrame)) {
+    globalThis.cancelAnimationFrame(dragRafId);
+    dragRafId = 0;
+  }
+  if (wheelRafId && isCallable(globalThis.cancelAnimationFrame)) {
+    globalThis.cancelAnimationFrame(wheelRafId);
+    wheelRafId = 0;
+  }
   viewportStorageManager.cancelPending();
   if (resizeObserver) {
     resizeObserver.disconnect();
@@ -916,11 +1223,11 @@ defineExpose({
             alt=""
             aria-hidden="true"
             draggable="false"
-            decoding="sync"
+            decoding="async"
+            referrerpolicy="strict-origin-when-cross-origin"
             class="nano-map-tile nano-map-tile-retained is-loaded"
             :style="{
-              left: `${rt.left.toFixed(2)}px`,
-              top: `${rt.top.toFixed(2)}px`,
+              transform: `translate3d(${rt.left.toFixed(2)}px, ${rt.top.toFixed(2)}px, 0)`,
               width: `${rt.size.toFixed(2)}px`,
               height: `${rt.size.toFixed(2)}px`
             }"
@@ -932,11 +1239,11 @@ defineExpose({
             alt=""
             draggable="false"
             decoding="async"
+            referrerpolicy="strict-origin-when-cross-origin"
             class="nano-map-tile"
             :class="{ 'is-loaded': loadedTileUrls.has(tile.url) }"
             :style="{
-              left: `${tile.left.toFixed(2)}px`,
-              top: `${tile.top.toFixed(2)}px`,
+              transform: `translate3d(${tile.left.toFixed(2)}px, ${tile.top.toFixed(2)}px, 0)`,
               width: `${tile.size.toFixed(2)}px`,
               height: `${tile.size.toFixed(2)}px`
             }"
@@ -1235,12 +1542,15 @@ defineExpose({
 
 .nano-map-tile {
   position: absolute;
+  top: 0;
+  left: 0;
   z-index: 1;
   display: block;
   pointer-events: none;
   user-select: none;
   -webkit-user-drag: none;
   backface-visibility: hidden;
+  will-change: transform;
   opacity: 0;
   transition: opacity 0.12s ease-out;
 }
@@ -1469,7 +1779,6 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Bottom-Left Metric Scale Bar Pill (e.g. 500 m |_______|) */

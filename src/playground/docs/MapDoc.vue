@@ -1,12 +1,15 @@
 <script setup>
 import { ref, computed, onBeforeUnmount } from 'vue';
 import NanoMap from '../../components/NanoMap.vue';
+import NanoMapCanvas from '../../components/NanoMapCanvas.vue';
 import NanoSwitch from '../../components/NanoSwitch.vue';
 import NanoSlider from '../../components/NanoSlider.vue';
 import NanoIcon from '../../components/NanoIcon.vue';
 import NanoCodeBlock from '../../components/NanoCodeBlock.vue';
+import NanoTextField from '../../components/NanoTextField.vue';
 import {
   DEFAULT_MAP_LAYERS,
+  resolveEffectiveMapLayers,
   evaluatePolylineCursor
 } from '../../utils/map-engine.js';
 import { createDocTabs } from '../docSnippets.js';
@@ -297,6 +300,61 @@ const primaryWaypoints = [
   { id: 'wp-6', lat: 50.2865, lon: 18.8942, label: '06 • East Interchange (18.4 km)', color: '#e6bd4c', radius: 4.5 },
   { id: 'wp-7', lat: 50.2782, lon: 18.9214, label: '07 • Finish Checkpoint (23.0 km)', color: '#10b981', radius: 5.5 }
 ];
+
+// Dedicated 3rd Map Demo: Canvas + Web Worker Renderer (`NanoMapCanvas`) & CORS Policy
+const canvasMapLayer = ref('osm-dark');
+const canvasMapZoom = ref(13);
+const canvasMapBearing = ref(0);
+const canvasMapCenter = ref([50.292, 18.785]);
+const canvasCorsOnly = ref(true);
+const canvasUseWorker = ref(true);
+const canvasStressTrack = ref(true);
+const canvasCorsProxyUrl = ref('');
+
+const canvasEffectiveLayerCount = computed(
+  () =>
+    resolveEffectiveMapLayers(DEFAULT_MAP_LAYERS, {
+      corsOnly: canvasCorsOnly.value,
+      corsProxyUrl: canvasCorsProxyUrl.value
+    }).length
+);
+
+// Deterministic 2,400-vertex sinusoidal test polyline for stress-testing zoom/pan smoothness
+const canvasStressCoords = (() => {
+  const pts = [];
+  const total = 2400;
+  for (let i = 0; i < total; i += 1) {
+    const t = i / (total - 1);
+    const lat = 50.278 + t * 0.028 + Math.sin(t * Math.PI * 18) * 0.0045;
+    const lon = 18.665 + t * 0.256 + Math.cos(t * Math.PI * 12) * 0.006;
+    pts.push([lat, lon]);
+  }
+  return pts;
+})();
+
+const canvasDemoTracks = computed(() => {
+  const list = [
+    {
+      id: 'canvas-primary-route',
+      name: 'Primary Route',
+      color: '#10b981',
+      width: 4,
+      opacity: 0.94,
+      points: primaryCoords
+    }
+  ];
+  if (canvasStressTrack.value) {
+    list.push({
+      id: 'canvas-stress-2400',
+      name: '2,400-pt High-Frequency Telemetry Curve',
+      color: '#38bdf8',
+      width: 2.5,
+      opacity: 0.85,
+      points: canvasStressCoords
+    });
+  }
+  return list;
+});
 
 const secondaryWaypoints = [
   { id: 'swp-1', lat: 50.2649, lon: 19.0238, label: 'L1 • Katowice South (8.4 km)', color: '#e66b4c', radius: 4.5 },
@@ -800,6 +858,128 @@ const codeTabs = createDocTabs({
             size="sm"
             :label="currentLang === 'pl' ? 'Grubość obrysu (strokeWidth)' : 'Perimeter Stroke Width'"
             :format-value="(v) => `${v.toFixed(1)}px`"
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- DEDICATED ELEMENT 3: Canvas + Single Web Worker (`NanoMapCanvas`)   -->
+    <!-- =================================================================== -->
+    <div class="doc-header poly-section-header">
+      <h3>
+        {{
+          currentLang === 'pl'
+            ? 'Renderer Canvas + Web Worker (NanoMapCanvas) & Polityka CORS'
+            : 'Canvas + Web Worker Renderer (NanoMapCanvas) & CORS Layer Policy'
+        }}
+      </h3>
+      <p>
+        {{
+          currentLang === 'pl'
+            ? 'Niezależny renderer 2D Canvas wspierany pojedynczym Web Workerem (fetch + createImageBitmap + abort nieaktualnych kafelków) i wspólną tablicą warstw z flagą requiresCorsProxy. Umożliwia filtrowanie wyłącznie otwartych warstw CORS (:cors-only) albo podpięcie własnego serwera proxy (:cors-proxy-url) wyłącznie dla warstw bez nagłówków CORS (Google).'
+            : 'Dedicated 2D Canvas renderer backed by a single Web Worker (fetch + createImageBitmap + stale-tile abort) sharing the same DEFAULT_MAP_LAYERS schema with explicit requiresCorsProxy flags. Filter to open-CORS layers (:cors-only) or inject a custom CORS proxy (:cors-proxy-url) exclusively for non-CORS layers (Google).'
+        }}
+      </p>
+    </div>
+
+    <div class="map-demo-grid">
+      <div class="map-stage-col">
+        <NanoMapCanvas
+          v-model:center="canvasMapCenter"
+          v-model:zoom="canvasMapZoom"
+          v-model:bearing="canvasMapBearing"
+          v-model:layer="canvasMapLayer"
+          :height="380"
+          :layers="DEFAULT_MAP_LAYERS"
+          :tracks="canvasDemoTracks"
+          :markers="primaryWaypoints"
+          :cors-only="canvasCorsOnly"
+          :cors-proxy-url="canvasCorsProxyUrl"
+          :use-worker="canvasUseWorker"
+          :show-perf-badge="true"
+          :show-layer-picker="true"
+          :show-zoom-controls="true"
+          :show-scale-bar="true"
+          :show-compass="true"
+          :show-locate-control="true"
+          :enable-layer-hotkeys="false"
+        />
+      </div>
+
+      <div class="nano-card map-controls-card">
+        <div class="controls-header">
+          <div class="controls-title-row">
+            <NanoIcon name="sliders" :size="16" />
+            <h3>
+              {{
+                currentLang === 'pl'
+                  ? 'Sterowanie Canvas / Worker & CORS'
+                  : 'Canvas / Worker & CORS Controls'
+              }}
+            </h3>
+          </div>
+          <span class="poly-inspector-meta">
+            {{ canvasEffectiveLayerCount }} / {{ DEFAULT_MAP_LAYERS.length }}
+            {{ currentLang === 'pl' ? 'warstw' : 'layers' }}
+          </span>
+        </div>
+
+        <div class="switches-grid">
+          <NanoSwitch
+            id="canvas-sw-worker"
+            v-model="canvasUseWorker"
+            size="compact"
+            :label="currentLang === 'pl' ? 'Web Worker (ImageBitmap)' : 'Web Worker (ImageBitmap)'"
+          />
+          <NanoSwitch
+            id="canvas-sw-cors-only"
+            v-model="canvasCorsOnly"
+            size="compact"
+            :label="
+              currentLang === 'pl'
+                ? 'Tylko otwarte CORS (ukryj Google)'
+                : 'Open-CORS layers only (hide Google)'
+            "
+          />
+          <NanoSwitch
+            id="canvas-sw-stress"
+            v-model="canvasStressTrack"
+            size="compact"
+            :label="
+              currentLang === 'pl'
+                ? 'Krzywa stresowa (2 400 pkt)'
+                : 'Stress curve (2,400 vertices)'
+            "
+          />
+        </div>
+
+        <NanoTextField
+          v-model="canvasCorsProxyUrl"
+          size="sm"
+          :label="currentLang === 'pl' ? 'Opcjonalny CORS Proxy URL' : 'Optional CORS Proxy URL'"
+          placeholder="https://proxy.example.com/?url={url}"
+        />
+
+        <div class="sliders-stack">
+          <NanoSlider
+            v-model="canvasMapZoom"
+            :min="4"
+            :max="18"
+            :step="0.5"
+            size="sm"
+            :label="t('mapDoc.zoomLevel')"
+            :format-value="(v) => `${v.toFixed(1)}x`"
+          />
+
+          <NanoSlider
+            v-model="canvasMapBearing"
+            :min="-180"
+            :max="180"
+            :step="5"
+            size="sm"
+            :label="t('mapDoc.bearingAngle')"
+            :format-value="(v) => `${v}°`"
           />
         </div>
       </div>
