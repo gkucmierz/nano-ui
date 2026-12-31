@@ -1070,6 +1070,7 @@ defineExpose({
   min-width: 0;
   min-height: 0;
   position: relative;
+  isolation: isolate;
   align-items: stretch;
 }
 
